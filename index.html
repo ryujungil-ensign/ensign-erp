@@ -5603,7 +5603,7 @@ const Equip = {
             <label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="working-ok" value="false"> 이상 있음</label>
           </div>
         </div>
-        <div class="fld w2"><label>확인 비고 (이상 있을 경우 내용 기재)</label>
+        <div class="fld w2"><label>비고 <span style="font-size:11px;color:var(--ink3)">(이상 있을 경우 내용 기재 → 장비 비고 및 고장이력에 자동 반영)</span></label>
           <textarea id="cf-note" rows="2" style="width:100%;resize:vertical" placeholder="예: 배터리 잔량 부족, 케이스 파손 등"></textarea></div>
       </div>`;
     UI.openModal('인수 확인 — '+esc(eq.equipName), body, [
@@ -5643,10 +5643,22 @@ const Equip = {
     delete eq.pendingHandoverId;
     delete eq.pendingHolderName;
 
+    // 이상 있음 선택 시 → 장비 비고 및 고장이력 자동 입력
+    if(!workingOk && note){
+      const confirmedDate = todayStr();
+      const failEntry = `[${confirmedDate}] 인수확인 이상: ${note}`;
+      // 비고 자동 입력 (기존 내용에 추가)
+      eq.memo = eq.memo
+        ? eq.memo + ' / ' + failEntry
+        : failEntry;
+      // 고장이력 자동 입력 (기존 내용에 추가)
+      eq.failureHistory = eq.failureHistory ? eq.failureHistory + ' / ' + failEntry : failEntry;
+    }
+
     toast('처리 중...');
     try{
       await State.saveAll();
-      toast(workingOk ? '✅ 인수 확인 완료 (정상 작동)' : '⚠ 인수 확인 완료 (이상 있음으로 기록됨)');
+      toast(workingOk ? '✅ 인수 확인 완료 (정상 작동)' : '⚠ 인수 확인 완료 — 이상 내용이 비고 및 고장이력에 기록됨');
     }catch(e){
       toast('❌ 처리 실패: '+e.message);
       return;
