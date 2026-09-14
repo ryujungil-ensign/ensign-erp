@@ -5378,6 +5378,7 @@ function _renderEquipByPerson(){
         <td>${esc(eq.sn||'-')}</td>
         <td><span class="tag t4">⏳ 인수확인 대기</span></td>
         <td class="ctr"><button class="btn sm pri" style="background:#e65100;border-color:#e65100" onclick="Equip.confirmReceive('${eq.id}','${rec?rec.id:''}')">✅ 인수확인</button></td>
+        <td style="font-size:12px;color:var(--ink3)">-</td>
       </tr>`;
     }).join('');
     const items = (byPerson[name]||[]).map(eq=>`
@@ -5387,12 +5388,13 @@ function _renderEquipByPerson(){
         <td>${esc(eq.sn||'-')}</td>
         <td style="font-size:12px;color:var(--ink3)">${esc(eq.holderSince||'-')} 인수</td>
         <td class="ctr"><button class="btn sm" style="background:#fff3e0;border-color:#ffcc80;color:#e65100" onclick="Equip.handover('${eq.id}')">🔄 인수인계</button></td>
+        <td style="font-size:12px;color:${eq.memo&&eq.memo.includes('인수확인 이상')?'var(--red)':'var(--ink3)'};">${esc(eq.memo||'-')}</td>
       </tr>`).join('');
     const total = (byPerson[name]||[]).length + (byPersonPending[name]||[]).length;
     return `<div class="card">
       <div class="hd"><h2>👤 ${esc(name)} <span style="font-size:12px;color:var(--ink3);font-weight:500">보유 장비 ${total}건</span></h2></div>
       <div class="bd np"><table class="grid">
-        <thead><tr><th>장비명</th><th style="width:110px">장비번호</th><th style="width:130px">SN</th><th style="width:140px">상태</th><th class="ctr" style="width:120px">관리</th></tr></thead>
+        <thead><tr><th>장비명</th><th style="width:110px">장비번호</th><th style="width:130px">SN</th><th style="width:140px">상태</th><th class="ctr" style="width:120px">관리</th><th>비고</th></tr></thead>
         <tbody>${pendingItems}${items}</tbody>
       </table></div>
     </div>`;
