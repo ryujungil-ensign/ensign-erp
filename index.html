@@ -5315,7 +5315,6 @@ function _renderEquip(){
       <td>${holderTag}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(eq.calibrationHistory||'')}">${esc(eq.calibrationHistory||'-')}</td>
       <td class="ctr">${esc(eq.purchaseYear||'-')}</td>
-      <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(eq.failureHistory||'')}">${esc(eq.failureHistory||'-')}</td>
       <td class="ctr">
         ${confirmBtn}
         <button class="btn sm" style="background:#fff3e0;border-color:#ffcc80;color:#e65100" onclick="Equip.handover('${eq.id}')">🔄 인수인계</button>
@@ -5323,6 +5322,7 @@ function _renderEquip(){
         <button class="btn sm" onclick="Equip.edit('${eq.id}')">수정</button>
         <button class="btn sm dgr" onclick="Equip.del('${eq.id}')">삭제</button>
       </td>
+      <td style="font-size:12px;color:var(--ink2);white-space:pre-wrap;min-width:200px;max-width:350px;word-break:break-all">${esc(eq.failureHistory||'-')}</td>
     </tr>`;
   }).join('');
 
@@ -5333,8 +5333,8 @@ function _renderEquip(){
           <th>장비명</th><th style="width:110px">장비번호</th><th style="width:130px">SN</th>
           <th style="width:120px">현재 보유자</th>
           <th style="width:150px">검교정이력</th><th class="ctr" style="width:80px">구입년도</th>
-          <th style="width:150px">고장이력</th>
           <th class="ctr" style="width:230px">관리</th>
+          <th>고장이력</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
