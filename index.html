@@ -5333,6 +5333,7 @@ Views.equip = function(){
       <span class="sp"></span>
       <span id="equip-summary" style="font-size:12.5px;color:var(--ink2)"></span>
       ${equipTab==='list' ? `
+      <button class="btn" id="eq-multi-btn" style="background:#fff3e0;border-color:#ffcc80;color:#e65100" onclick="Equip.handoverSelected()">🔄 선택장비 일괄 인수인계 (<span id="eq-sel-cnt">0</span>)</button>
       <button class="btn" onclick="Equip.template()">업로드 양식</button>
       <label class="btn">엑셀 일괄등록<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="Equip.importXlsx(this)"></label>
       <button class="btn" onclick="Equip.exportXlsx()">엑셀 내보내기</button>
@@ -5350,6 +5351,15 @@ document.addEventListener('compositionend',   e=>{ if(e.target.id==='equip-searc
 function equipSearchInput(e){ if(_equipIme.composing) return; equipFilter.q=e.target.value; _renderEquip(); }
 
 // 장비번호 정렬: 첫 글자 한글 우선, 이후 오름차순(숫자는 자연수 순), 번호 없는 장비는 맨 뒤
+// 검교정이력 날짜표기를 YYYY-MM-DD로 통일 (2025.1.1 / 2025/1/1 / 2025-1-1 / 25.1.1 등)
+function normCalText(t){
+  if(t==null) return '';
+  if(t instanceof Date && !isNaN(t)) return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+  const p=n=>String(n).padStart(2,'0');
+  return String(t)
+    .replace(/(\d{4})\s*[.\/\-년]\s*(\d{1,2})\s*[.\/\-월]\s*(\d{1,2})(?:\s*일)?/g,(m,y,mo,d)=>y+'-'+p(mo)+'-'+p(d))
+    .replace(/(?<![\d-])(\d{2})[.\/](\d{1,2})[.\/](\d{1,2})(?![\d])/g,(m,y,mo,d)=>'20'+y+'-'+p(mo)+'-'+p(d));
+}
 function equipNoCmp(a,b){
   const x=String(a.equipNo||'').trim(), y=String(b.equipNo||'').trim();
   if(!x&&!y) return (a.equipName||'').localeCompare(b.equipName||'','ko');
@@ -5393,11 +5403,12 @@ function _renderEquip(){
       ? `<button class="btn sm pri" style="background:#e65100;border-color:#e65100" onclick="Equip.confirmReceive('${eq.id}','${pendingRec?pendingRec.id:''}')">✅ 인수확인</button>`
       : '';
     return `<tr>
+      <td class="ctr"><input type="checkbox" class="eq-chk" data-id="${eq.id}" ${Equip._sel.has(eq.id)?'checked':''} onchange="Equip.selOne('${eq.id}',this.checked)"></td>
       <td><b>${esc(eq.equipName||'')}</b></td>
       <td>${esc(eq.equipNo||'-')}</td>
       <td>${esc(eq.sn||'-')}</td>
       <td>${holderTag}</td>
-      <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(eq.calibrationHistory||'')}">${esc(eq.calibrationHistory||'-')}</td>
+      <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(normCalText(eq.calibrationHistory))}">${esc(normCalText(eq.calibrationHistory)||'-')}</td>
       <td class="ctr">${esc(eq.purchaseYear||'-')}</td>
       <td class="ctr">
         ${confirmBtn}
@@ -5414,7 +5425,7 @@ function _renderEquip(){
     <div class="card" style="margin:0"><div class="bd np tbl-wrap">
       <table class="grid">
         <thead><tr>
-          <th>장비명</th><th style="width:110px">장비번호</th><th style="width:130px">SN</th>
+          <th class="ctr" style="width:34px"><input type="checkbox" title="전체선택" onchange="Equip.selAll(this.checked)"></th><th>장비명</th><th style="width:110px">장비번호</th><th style="width:130px">SN</th>
           <th style="width:120px">현재 보유자</th>
           <th style="width:150px">검교정이력</th><th class="ctr" style="width:80px">구입년도</th>
           <th class="ctr" style="width:230px">관리</th>
@@ -5501,7 +5512,7 @@ const Equip = {
         <div class="fld"><label>구입년도</label>
           <input id="eq-year" value="${esc(eq?eq.purchaseYear||'':'')}" placeholder="예: 2023"></div>
         <div class="fld w2"><label>검교정이력</label>
-          <textarea id="eq-cal" rows="2" style="width:100%;resize:vertical" placeholder="예: 2024-03-15 검교정 완료 (○○계측)">${esc(eq?eq.calibrationHistory||'':'')}</textarea></div>
+          <textarea id="eq-cal" rows="2" style="width:100%;resize:vertical" placeholder="예: 2025-01-01 검교정 완료 (○○계측)">${esc(eq?eq.calibrationHistory||'':'')}</textarea></div>
         <div class="fld w2"><label>고장이력</label>
           <textarea id="eq-fail" rows="2" style="width:100%;resize:vertical" placeholder="예: 2023-11 배터리 불량 수리">${esc(eq?eq.failureHistory||'':'')}</textarea></div>
         <div class="fld w2"><label>비고</label>
@@ -5522,7 +5533,7 @@ const Equip = {
       equipNo: g('eq-no').value.trim(),
       sn: g('eq-sn').value.trim(),
       purchaseYear: g('eq-year').value.trim(),
-      calibrationHistory: g('eq-cal').value.trim(),
+      calibrationHistory: normCalText(g('eq-cal').value.trim()),
       failureHistory: g('eq-fail').value.trim(),
       memo: g('eq-memo').value.trim()
     };
@@ -5564,20 +5575,34 @@ const Equip = {
   },
 
   /* 인수인계 모달: 현재 보유자 → 새 보유자에게 장비를 넘김 */
-  handover(id){
-    const eq = (State.equip||[]).find(e=>e.id===id);
-    if(!eq) return;
-    // 1개 장비는 한 번에 한 명만 보유: 이미 인수확인 대기중인 인수인계가 있으면 새로 시작 불가
-    if(eq.pendingHandoverId){
-      toast('⚠ ['+eq.equipName+']은 현재 ['+eq.pendingHolderName+']님의 인수확인 대기중입니다. 먼저 처리되어야 새 인수인계가 가능합니다.');
-      return;
+  _sel:new Set(),
+  selOne(id,on){ if(on) Equip._sel.add(id); else Equip._sel.delete(id); Equip._selUpd(); },
+  selAll(on){ _equipRows().forEach(e=>{ if(on) Equip._sel.add(e.id); else Equip._sel.delete(e.id); }); document.querySelectorAll('.eq-chk').forEach(c=>c.checked=on); Equip._selUpd(); },
+  _selUpd(){ const el=document.getElementById('eq-sel-cnt'); if(el) el.textContent=Equip._sel.size; },
+  handoverSelected(){
+    const ids=[...Equip._sel].filter(id=>(State.equip||[]).some(e=>e.id===id));
+    if(!ids.length){ toast('인수인계할 장비를 체크하세요'); return; }
+    Equip.handover(ids);
+  },
+  handover(idOrIds){
+    const all = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+    const eqs = all.map(i=>(State.equip||[]).find(e=>e.id===i)).filter(Boolean);
+    if(!eqs.length) return;
+    const blocked = eqs.filter(e=>e.pendingHandoverId);
+    const okEqs = eqs.filter(e=>!e.pendingHandoverId);
+    if(!okEqs.length){
+      toast('⚠ 선택한 장비는 모두 인수확인 대기중입니다. 먼저 처리되어야 새 인수인계가 가능합니다.'); return;
     }
+    Equip._hoIds = okEqs.map(e=>e.id);
+    const id = okEqs[0].id, eq = okEqs[0];
+    // 1개 장비는 한 번에 한 명만 보유: 이미 인수확인 대기중인 인수인계가 있으면 새로 시작 불가
     const staff = (State.hr||[]).filter(h=>h.status==='재직'||!h.status).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
     const today = todayStr();
     const body = `
       <div style="padding:10px 14px;background:var(--brand-soft);border-radius:8px;font-size:13px;margin-bottom:14px">
-        <b>${esc(eq.equipName)}</b> ${eq.equipNo?'('+esc(eq.equipNo)+')':''}<br>
-        <span style="color:var(--ink2)">현재 보유자: ${eq.holderName?esc(eq.holderName):'미배정(보관중)'}</span>
+        ${okEqs.map(e=>`<div><b>${esc(e.equipName)}</b> ${e.equipNo?'('+esc(e.equipNo)+')':''} <span style="color:var(--ink2);font-size:12px">· 현재 보유자: ${e.holderName?esc(e.holderName):'미배정(보관중)'}</span></div>`).join('')}
+        ${okEqs.length>1?`<div style="margin-top:6px;color:var(--brand);font-size:12px">총 ${okEqs.length}대를 같은 인수자에게 한 번에 인수인계합니다.</div>`:''}
+        ${blocked.length?`<div style="margin-top:6px;color:var(--red);font-size:12px">⚠ 인수확인 대기중이라 제외: ${blocked.map(e=>esc(e.equipName)).join(', ')}</div>`:''}
       </div>
       <div class="frm">
         <div class="fld"><label>인수자 (새 보유자) <span style="color:var(--red)">*</span></label>
@@ -5590,66 +5615,54 @@ const Equip = {
         <div class="fld"><label>인수일자</label><input type="date" id="ho-date" value="${today}"></div>
         <div class="fld w2"><label>비고</label><input id="ho-memo" placeholder="예: 정기 검교정 위탁 등"></div>
       </div>`;
-    UI.openModal('인수인계 — '+esc(eq.equipName), body, [
+    UI.openModal('인수인계 — '+(okEqs.length>1?okEqs.length+'대 일괄':esc(eq.equipName)), body, [
       {label:'취소', onClick:UI.closeModal},
-      {label:'인수인계 처리', cls:'pri', onClick:()=>Equip.doHandover(id)}
+      {label:'인수인계 처리', cls:'pri', onClick:()=>Equip.doHandover(Equip._hoIds)}
     ]);
   },
 
-  async doHandover(id){
+  async doHandover(idOrIds){
     const g = i=>document.getElementById(i);
-    const eq = (State.equip||[]).find(e=>e.id===id);
-    if(!eq) return;
-    // 저장 직전 한 번 더 확인 (모달이 열려있는 동안 다른 사용자가 먼저 처리했을 경우 대비)
-    if(eq.pendingHandoverId){
-      toast('⚠ 이미 ['+eq.pendingHolderName+']님에게 인수인계가 진행중입니다. 새로고침 후 다시 시도해주세요.');
-      UI.closeModal();
-      if(equipTab==='list') _renderEquip(); else _renderEquipByPerson();
-      return;
-    }
+    const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+    const eqs = ids.map(i=>(State.equip||[]).find(e=>e.id===i)).filter(Boolean);
+    if(!eqs.length) return;
     const newHolderRaw = g('ho-name').value;
     if(!newHolderRaw){ toast('인수자를 선택하세요'); return; }
     const date = g('ho-date').value || todayStr();
     const memo = g('ho-memo').value.trim();
     const isReturn = newHolderRaw === '__return__';
     const newHolder = isReturn ? '' : newHolderRaw;
-    const prevHolder = eq.holderName || '';
-
-    if(!eq.handoverHistory) eq.handoverHistory = [];
-    const record = {
-      id: DB.uid(),
-      fromName: prevHolder || '(미배정)',
-      toName: isReturn ? '(반납/보관중)' : newHolder,
-      date,
-      memo,
-      // 인수자 확인 절차: 등록 직후엔 '대기중', 인수자가 직접 확인해야 '확인완료'로 바뀜
-      confirmStatus: isReturn ? 'auto' : 'pending', // 'pending'=확인대기, 'confirmed'=확인완료, 'auto'=반납이라 확인불필요
-      confirmedAt: null,
-      workingOk: null,      // 정상작동 여부 (true/false), 확인 시 입력
-      workingNote: ''
-    };
-    eq.handoverHistory.push(record);
-
-    if(isReturn){
-      // 반납은 별도 확인 절차 없이 즉시 미배정 처리
-      eq.holderName = '';
-      eq.holderSince = '';
-    } else {
-      // 인수자 확인 전까지는 보유자를 즉시 바꾸지 않고 '인계 대기중'으로 표시
-      eq.pendingHandoverId = record.id;
-      eq.pendingHolderName = newHolder;
-    }
-
+    let done = 0, skipped = [];
+    eqs.forEach(eq=>{
+      // 모달이 열려있는 동안 다른 사용자가 먼저 처리한 장비는 제외
+      if(eq.pendingHandoverId){ skipped.push(eq.equipName); return; }
+      const prevHolder = eq.holderName || '';
+      if(!eq.handoverHistory) eq.handoverHistory = [];
+      const record = {
+        id: DB.uid(),
+        fromName: prevHolder || '(미배정)',
+        toName: isReturn ? '(반납/보관중)' : newHolder,
+        date, memo,
+        confirmStatus: isReturn ? 'auto' : 'pending',
+        confirmedAt: null, workingOk: null, workingNote: ''
+      };
+      eq.handoverHistory.push(record);
+      if(isReturn){ eq.holderName = ''; eq.holderSince = ''; }
+      else { eq.pendingHandoverId = record.id; eq.pendingHolderName = newHolder; }
+      done++;
+    });
+    if(!done){ toast('⚠ 처리할 장비가 없습니다. 새로고침 후 다시 시도해주세요.'); UI.closeModal(); return; }
     toast('처리 중...');
     try{
       await State.saveAll();
-      toast(isReturn ? '✅ 반납 처리되었습니다' : '✅ '+newHolder+'님에게 인수인계 등록 완료 (로그인 시 확인 알림이 표시됩니다)');
+      toast(isReturn ? '✅ '+done+'대 반납 처리되었습니다' : '✅ '+newHolder+'님에게 '+done+'대 인수인계 등록 완료 (로그인 시 장비별 확인 알림이 표시됩니다)'+(skipped.length?' · 제외: '+skipped.join(', '):''));
     }catch(e){
       toast('❌ 처리 실패: '+e.message);
       return;
     }
+    Equip._sel.clear();
     UI.closeModal();
-    if(equipTab==='list') _renderEquip(); else _renderEquipByPerson();
+    if(equipTab==='list') Views.equip(); else _renderEquipByPerson();
   },
 
   /* 인수자가 본인 화면에서 확인: 수령확인 + 정상작동여부 체크 */
@@ -5836,7 +5849,7 @@ const Equip = {
         let ok=0, skip=0;
         json.forEach(r=>{
           const keys = Object.keys(r);
-          const get = names=>{ const k=keys.find(k=>names.some(n=>k.replace(/\s/g,'').includes(n))); return k!=null?String(r[k]||'').trim():''; };
+          const get = names=>{ const k=keys.find(k=>names.some(n=>k.replace(/\s/g,'').includes(n))); return k!=null?(r[k] instanceof Date?normCalText(r[k]):String(r[k]||'').trim()):''; };
           const equipName = get(['장비명']);
           if(!equipName){ if(keys.some(k=>String(r[k]).trim()!=='')) skip++; return; }
           const sn = get(['SN','시리얼']);
@@ -5844,7 +5857,7 @@ const Equip = {
             equipName,
             equipNo: get(['장비번호']),
             sn,
-            calibrationHistory: get(['검교정이력','검교정']),
+            calibrationHistory: normCalText(get(['검교정이력','검교정'])),
             purchaseYear: get(['구입년도','구입년','년도']),
             failureHistory: get(['고장이력','고장']),
             memo: get(['비고','메모'])
@@ -5874,7 +5887,7 @@ const Equip = {
   exportXlsx(){
     const rows = (State.equip||[]).map(eq=>({
       '장비명': eq.equipName||'', '장비번호': eq.equipNo||'', 'SN': eq.sn||'',
-      '검교정이력': eq.calibrationHistory||'', '구입년도': eq.purchaseYear||'',
+      '검교정이력': normCalText(eq.calibrationHistory), '구입년도': eq.purchaseYear||'',
       '고장이력': eq.failureHistory||'', '비고': eq.memo||''
     }));
     if(!rows.length){ toast('내보낼 데이터가 없습니다'); return; }
