@@ -320,6 +320,22 @@ function todayStr(){ const d=new Date(); return d.toISOString().slice(0,10); }
 
 /* 계약 파생 데이터 */
 function contractInvoices(cid){ return State.invoices.filter(v=>v.contractId===cid); }
+function parseMatches(raw,dep){
+  if(!raw) return [];
+  if(typeof raw==='string' && raw.trim().startsWith('[')){ try{ const a=JSON.parse(raw); return Array.isArray(a)?a.filter(m=>m&&m.invoiceId):[]; }catch(e){ return []; } }
+  return [{invoiceId:String(raw), amount:Number(dep)||0}]; // 구버전: 1:1 매칭
+}
+function bankMatches(b){
+  if(b.matches) return b.matches;
+  if(b.matchInvoiceId) return [{invoiceId:b.matchInvoiceId, amount:Number(b.deposit)||0}];
+  return [];
+}
+function bankMatched(b){ return bankMatches(b).reduce((s,m)=>s+(Number(m.amount)||0),0); }
+function invPaidAmt(invId){ let t=0; State.bank.forEach(b=>bankMatches(b).forEach(m=>{ if(m.invoiceId===invId) t+=Number(m.amount)||0; })); return t; }
+function bankMatchLabel(b){
+  const ms=bankMatches(b);
+  return ms.map(m=>{ const v=State.invoices.find(x=>x.id===m.invoiceId); const c=v?contractById(v.contractId):null; return c?(c.no+' '+(v.kind||'')+(ms.length>1||m.amount<(Number(b.deposit)||0)?' ('+fmt.num(m.amount)+')':'')):'?'; }).join(', ');
+}
 function invoiceTotal(v){ return (Number(v.supply)||0) + (Number(v.vat)||0); }
 function contractById(id){ return State.contracts.find(c=>c.id===id); }
 
@@ -1769,7 +1785,7 @@ const Contracts = {
     const delIds = State.invoices.filter(v=>v.contractId===id).map(v=>v.id);
     State.contracts = State.contracts.filter(x=>x.id!==id);
     State.invoices = State.invoices.filter(v=>v.contractId!==id);
-    State.bank.forEach(b=>{ const inv = State.invoices.find(v=>v.id===b.matchInvoiceId); if(!inv) b.matchInvoiceId = b.matchInvoiceId && null; });
+    State.bank.forEach(b=>{ if(b.matches) b.matches=b.matches.filter(m=>State.invoices.find(v=>v.id===m.invoiceId)); });
     try{
       // 삭제는 Supabase에서도 명시적으로 delete (upsert만으로는 row가 안 지워짐)
       await supa.from('contracts').delete().eq('id', id);
@@ -2356,8 +2372,7 @@ function _renderBankList(){
   const inSum  = list.reduce((s,b)=>s+(Number(b.deposit)||0),0);
   const outSum = list.reduce((s,b)=>s+(Number(b.withdraw)||0),0);
   const rows = list.map(b=>{
-    const inv = b.matchInvoiceId ? State.invoices.find(v=>v.id===b.matchInvoiceId) : null;
-    const c   = inv ? contractById(inv.contractId) : null;
+    const inv = null, c = null;
     const dateStr = (b.date||'').slice(0,10);
     const timeStr = (b.date||'').length > 10 ? (b.date||'').slice(11,16) : '';
     return `<tr>
@@ -2370,7 +2385,7 @@ function _renderBankList(){
       <td class="num" style="color:var(--blue)">${Number(b.deposit)?fmt.num(b.deposit):''}</td>
       <td class="num" style="color:var(--red)">${Number(b.withdraw)?fmt.num(b.withdraw):''}</td>
       <td class="num">${b.balance!==''&&b.balance!=null?fmt.num(b.balance):''}</td>
-      <td>${c?`<span class="tag t4">${esc(c.no)} ${esc(inv.kind)}</span>`:(Number(b.deposit)>0?'<span class="tag gray">미매칭</span>':'')}</td>
+      <td>${bankMatches(b).length?`<span class="tag t4">${esc(bankMatchLabel(b))}</span>${Number(b.deposit)-bankMatched(b)>0?` <span class="tag gray">잔여 ${fmt.num(Number(b.deposit)-bankMatched(b))}</span>`:''}`:(Number(b.deposit)>0?'<span class="tag gray">미매칭</span>':'')}</td>
       <td>${esc(b.memo||'')}</td>
       <td class="ctr">
         <button class="btn sm" onclick="Bank.edit('${b.id}')">수정</button>
@@ -2414,7 +2429,7 @@ const Bank = {
     };
     if(!data.date){ toast('거래일을 입력하세요'); return; }
     if(id){ Object.assign(this.byId(id), data); }
-    else { data.id = DB.uid(); data.matchInvoiceId = null; State.bank.push(data); }
+    else { data.id = DB.uid(); data.matches = []; data.matchInvoiceId = null; State.bank.push(data); }
     State.bank.sort((a,b)=>(a.date||'').localeCompare(b.date||''));
     State.saveAll(); UI.closeModal(); Views.bank(); toast('저장되었습니다');
   },
@@ -2680,7 +2695,7 @@ const Bank = {
           const dupKey = `${date}|${dep||0}|${wd||0}|${desc}`;
           if(existKeys.has(dupKey)){ duped++; return; }
           existKeys.add(dupKey); // 같은 파일 내 중복도 방지
-          State.bank.push({id:DB.uid(),date,desc,deposit:dep,withdraw:wd,balance:bal,bankName,memo,matchInvoiceId:null});
+          State.bank.push({id:DB.uid(),date,desc,deposit:dep,withdraw:wd,balance:bal,bankName,memo,matches:[],matchInvoiceId:null});
           added++;
         });
         State.bank.sort((a,b)=>(a.date||'').localeCompare(b.date||''));
@@ -2696,10 +2711,8 @@ const Bank = {
   },
   exportXlsx(){
     const rows = State.bank.map(b=>{
-      const inv = b.matchInvoiceId ? State.invoices.find(v=>v.id===b.matchInvoiceId) : null;
-      const c = inv ? contractById(inv.contractId) : null;
       return { '거래일':b.date, '은행':b.bankName||'', '적요':b.desc, '입금':Number(b.deposit)||0, '출금':Number(b.withdraw)||0,
-               '잔액':b.balance===''?'':Number(b.balance)||0, '매칭계약':c?c.no+' '+inv.kind:'', '메모':b.memo||'' };
+               '잔액':b.balance===''?'':Number(b.balance)||0, '매칭계약':bankMatchLabel(b), '메모':b.memo||'' };
     });
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -2711,102 +2724,160 @@ const Bank = {
 /* =====================================================
    5) 입금매칭 — 미수 세금계산서 ↔ 미매칭 입금 대사
 ===================================================== */
-let matchSel = { invId:null, bankId:null };
+let matchSel = { inv:[], bank:[] };
 
 Views.match = function(){
-  matchSel = { invId:null, bankId:null };
+  matchSel = { inv:[], bank:[] };
   renderMatch();
 };
 
 function renderMatch(){
-  // 좌: 발행됐지만 미입금 상태인 세금계산서 행
-  const unpaidInvs = State.invoices.filter(v=>v.issueDate && !v.paid)
-    .map(v=>({v, c:contractById(v.contractId)})).filter(x=>x.c)
+  const sel = matchSel;
+  // 좌: 발행됐지만 미수(잔액>0)인 세금계산서
+  const unpaidInvs = State.invoices.filter(v=>v.issueDate)
+    .map(v=>({v, c:contractById(v.contractId), paid:invPaidAmt(v.id)}))
+    .filter(x=>x.c && !x.v.paid && (invoiceTotal(x.v)-x.paid)>0)
     .sort((a,b)=>(a.v.issueDate||'').localeCompare(b.v.issueDate||''));
-  // 우: 매칭 안 된 입금 거래
-  const freeDeps = State.bank.filter(b=>Number(b.deposit)>0 && !b.matchInvoiceId)
+  // 우: 입금 잔여가 남은 거래
+  const freeDeps = State.bank.filter(b=>Number(b.deposit)>0 && Number(b.deposit)-bankMatched(b)>0)
     .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
 
-  const selInv = matchSel.invId ? State.invoices.find(v=>v.id===matchSel.invId) : null;
-  const selAmt = selInv ? invoiceTotal(selInv) : 0;
+  const selInvs = unpaidInvs.filter(x=>sel.inv.includes(x.v.id));
+  const selDeps = freeDeps.filter(b=>sel.bank.includes(b.id));
+  const invNeed = selInvs.reduce((t,x)=>t+invoiceTotal(x.v)-x.paid,0);
+  const depHave = selDeps.reduce((t,b)=>t+Number(b.deposit)-bankMatched(b),0);
+  const canMatch = selInvs.length && selDeps.length;
+  const diff = depHave - invNeed;
 
-  const invRows = unpaidInvs.map(({v,c})=>`
-    <tr id="mi-${v.id}" class="${matchSel.invId===v.id?'pick':''}" style="cursor:pointer" onclick="Match.pickInv('${v.id}')">
+  const invRows = unpaidInvs.map(({v,c,paid})=>{
+    const rem = invoiceTotal(v)-paid;
+    return `<tr class="${sel.inv.includes(v.id)?'pick':''}" style="cursor:pointer" onclick="Match.pickInv('${v.id}')">
+      <td class="ctr"><input type="checkbox" ${sel.inv.includes(v.id)?'checked':''} onclick="event.preventDefault()"></td>
       <td class="ctr">${esc(v.issueDate)}</td>
       <td><b>${esc(c.no)}</b></td>
       <td>${esc(c.name)}<br><small style="color:var(--ink3)">${esc(c.client)}</small></td>
       <td class="ctr"><span class="tag t3">${esc(v.kind)}</span></td>
-      <td class="num"><b>${fmt.num(invoiceTotal(v))}</b></td>
-    </tr>`).join('') || '<tr><td colspan="5"><div class="empty">미수금 건이 없습니다 🎉</div></td></tr>';
+      <td class="num">${fmt.num(invoiceTotal(v))}${paid>0?`<br><small style="color:var(--green)">입금 ${fmt.num(paid)}</small>`:''}</td>
+      <td class="num"><b>${fmt.num(rem)}</b></td>
+    </tr>`;}).join('') || '<tr><td colspan="7"><div class="empty">미수금 건이 없습니다 🎉</div></td></tr>';
 
   const depRows = freeDeps.map(b=>{
-    const exact = selInv && Number(b.deposit)===selAmt;
-    return `<tr id="mb-${b.id}" class="${matchSel.bankId===b.id?'pick':''}" style="cursor:pointer" onclick="Match.pickBank('${b.id}')">
+    const rem = Number(b.deposit)-bankMatched(b);
+    const exact = invNeed>0 && rem===invNeed;
+    return `<tr class="${sel.bank.includes(b.id)?'pick':''}" style="cursor:pointer" onclick="Match.pickBank('${b.id}')">
+      <td class="ctr"><input type="checkbox" ${sel.bank.includes(b.id)?'checked':''} onclick="event.preventDefault()"></td>
       <td class="ctr">${esc(b.date)}</td>
       <td>${esc(b.desc)}</td>
-      <td class="num"><b style="color:var(--blue)">${fmt.num(b.deposit)}</b>${exact?' <span class="tag t4">금액일치</span>':''}</td>
+      <td class="num"><b style="color:var(--blue)">${fmt.num(rem)}</b>${rem!==Number(b.deposit)?`<br><small style="color:var(--ink3)">원금 ${fmt.num(b.deposit)}</small>`:''}${exact?' <span class="tag t4">금액일치</span>':''}</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="3"><div class="empty">미매칭 입금이 없습니다</div></td></tr>';
+  }).join('') || '<tr><td colspan="4"><div class="empty">미매칭 입금이 없습니다</div></td></tr>';
 
-  const selBank = matchSel.bankId ? State.bank.find(b=>b.id===matchSel.bankId) : null;
-  const canMatch = selInv && selBank;
-  const diff = canMatch ? Number(selBank.deposit) - selAmt : 0;
-
-  // 기존 매칭 이력
-  const matched = State.bank.filter(b=>b.matchInvoiceId).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15);
-  const histRows = matched.map(b=>{
-    const v = State.invoices.find(x=>x.id===b.matchInvoiceId);
-    const c = v ? contractById(v.contractId) : null;
-    return `<tr>
+  const matched = State.bank.filter(b=>bankMatches(b).length).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,20);
+  const histRows = matched.map(b=>`<tr>
       <td class="ctr">${esc(b.date)}</td><td>${esc(b.desc)}</td><td class="num">${fmt.num(b.deposit)}</td>
-      <td>${c?esc(c.no):'?'} ${v?esc(v.kind):''}</td>
+      <td>${esc(bankMatchLabel(b))}</td>
       <td class="ctr"><button class="btn sm dgr" onclick="Match.unlink('${b.id}')">매칭해제</button></td>
-    </tr>`;
-  }).join('') || '<tr><td colspan="5"><div class="empty">매칭 이력이 없습니다</div></td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5"><div class="empty">매칭 이력이 없습니다</div></td></tr>';
 
   document.getElementById('content').innerHTML = `
-    <div class="toolbar">
-      <span style="font-size:13px;color:var(--ink2)">① 좌측 미수 건 선택 → ② 우측 입금 선택 → ③ 매칭 실행. 금액이 같으면 <span class="tag t4">금액일치</span> 표시.</span>
+    <div class="toolbar" style="flex-wrap:wrap">
+      <span style="font-size:13px;color:var(--ink2)">① 좌측 계산서 선택(여러 건 가능) → ② 우측 입금 선택(여러 건 가능) → ③ 매칭 실행. 통합발행 계산서·분할입금 모두 지원합니다.</span>
       <span class="sp"></span>
-      ${canMatch ? `<span style="font-size:12.5px;color:${diff===0?'var(--green)':'var(--amber)'}">차액 ${fmt.num(diff)}원</span>`:''}
+      ${canMatch ? `<span style="font-size:12.5px">계산서 ${fmt.num(invNeed)} / 입금 ${fmt.num(depHave)} · <b style="color:${diff===0?'var(--green)':'var(--amber)'}">${diff===0?'일치':(diff>0?'입금 초과 ':'부족 ')+fmt.num(Math.abs(diff))+'원'}</b></span>`:''}
       <button class="btn pri" ${canMatch?'':'disabled'} onclick="Match.link()">⇄ 매칭 실행</button>
     </div>
     <div class="match-grid">
       <div class="card" style="margin:0"><div class="hd"><h2>미수 세금계산서 (${unpaidInvs.length}건)</h2></div>
         <div class="bd np tbl-wrap" style="max-height:46vh">
-          <table class="grid"><thead><tr><th class="ctr">발행일</th><th>계약번호</th><th>계약명/업체명</th><th class="ctr">구분</th><th class="num">금액</th></tr></thead>
+          <table class="grid"><thead><tr><th></th><th class="ctr">발행일</th><th>계약번호</th><th>계약명/업체명</th><th class="ctr">구분</th><th class="num">금액</th><th class="num">미수잔액</th></tr></thead>
           <tbody>${invRows}</tbody></table></div></div>
       <div class="card" style="margin:0"><div class="hd"><h2>미매칭 입금 (${freeDeps.length}건)</h2></div>
         <div class="bd np tbl-wrap" style="max-height:46vh">
-          <table class="grid"><thead><tr><th class="ctr">거래일</th><th>적요</th><th class="num">입금액</th></tr></thead>
+          <table class="grid"><thead><tr><th></th><th class="ctr">거래일</th><th>적요</th><th class="num">입금 잔여</th></tr></thead>
           <tbody>${depRows}</tbody></table></div></div>
     </div>
     <div class="card" style="margin-top:16px"><div class="hd"><h2>최근 매칭 이력</h2></div>
-      <div class="bd np"><table class="grid"><thead><tr><th class="ctr">거래일</th><th>적요</th><th class="num">입금액</th><th>매칭 계약</th><th class="ctr">관리</th></tr></thead>
+      <div class="bd np"><table class="grid"><thead><tr><th class="ctr">거래일</th><th>적요</th><th class="num">입금액</th><th>매칭 계약 (배정금액)</th><th class="ctr">관리</th></tr></thead>
       <tbody>${histRows}</tbody></table></div></div>`;
 }
 
 const Match = {
-  pickInv(id){ matchSel.invId = matchSel.invId===id ? null : id; renderMatch(); },
-  pickBank(id){ matchSel.bankId = matchSel.bankId===id ? null : id; renderMatch(); },
+  _toggle(arr,id){ const i=arr.indexOf(id); if(i>=0) arr.splice(i,1); else arr.push(id); },
+  pickInv(id){ this._toggle(matchSel.inv,id); renderMatch(); },
+  pickBank(id){ this._toggle(matchSel.bank,id); renderMatch(); },
+  // 선택된 계산서/입금을 순서대로 배정 (입금 풀 → 계산서 순서, 금액 편집 가능)
   link(){
-    const v = State.invoices.find(x=>x.id===matchSel.invId);
-    const b = State.bank.find(x=>x.id===matchSel.bankId);
-    if(!v || !b) return;
-    const diff = Number(b.deposit) - invoiceTotal(v);
-    if(diff !== 0 && !confirm(`입금액과 계산서 금액이 ${fmt.num(Math.abs(diff))}원 차이납니다.\n그래도 매칭할까요?`)) return;
-    b.matchInvoiceId = v.id;
-    v.paid = true;
-    v.paidDate = b.date;
+    const invs = matchSel.inv.map(id=>State.invoices.find(v=>v.id===id)).filter(Boolean)
+      .sort((a,b)=>(a.issueDate||'').localeCompare(b.issueDate||''));
+    const deps = matchSel.bank.map(id=>State.bank.find(b=>b.id===id)).filter(Boolean)
+      .sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+    if(!invs.length||!deps.length) return;
+    const need = invs.map(v=>invoiceTotal(v)-invPaidAmt(v.id));
+    const have = deps.map(b=>Number(b.deposit)-bankMatched(b));
+    const plan = []; // {b,v,amt}
+    let bi=0;
+    invs.forEach((v,vi)=>{
+      let n=need[vi];
+      while(n>0 && bi<deps.length){
+        const t=Math.min(n,have[bi]);
+        if(t>0){ plan.push({bId:deps[bi].id,vId:v.id,amt:t}); n-=t; have[bi]-=t; }
+        if(have[bi]<=0) bi++; else break;
+      }
+    });
+    Match._plan = plan;
+    const rows = plan.map((p,i)=>{
+      const b=State.bank.find(x=>x.id===p.bId), v=State.invoices.find(x=>x.id===p.vId), c=contractById(v.contractId);
+      return `<tr><td>${esc(b.date)} ${esc(b.desc)}</td><td>${esc(c?c.no:'?')} ${esc(v.kind)}</td>
+        <td class="num"><input type="number" id="mp-${i}" value="${p.amt}" style="width:120px;text-align:right"></td></tr>`;
+    }).join('');
+    const totNeed=need.reduce((a,x)=>a+x,0), totHave=deps.reduce((t,b)=>t+Number(b.deposit)-bankMatched(b),0);
+    UI.openModal('매칭 배정 확인',
+      `<div style="font-size:12.5px;margin-bottom:8px">입금(${deps.length}건) 합계 <b>${fmt.num(totHave)}</b>원 → 계산서(${invs.length}건) 미수 <b>${fmt.num(totNeed)}</b>원.<br>배정 금액은 수정할 수 있습니다. 계산서 금액 전액이 배정되면 '입금완료'로 처리되고, 일부만 배정되면 미수잔액이 남습니다.</div>
+       <table class="grid"><thead><tr><th>입금</th><th>계산서</th><th class="num">배정금액</th></tr></thead><tbody>${rows||'<tr><td colspan="3">배정할 내용이 없습니다</td></tr>'}</tbody></table>`,
+      [{label:'취소', onClick:UI.closeModal},{label:'매칭 확정', cls:'pri', onClick:()=>Match.confirm()}]);
+  },
+  confirm(){
+    const plan = Match._plan||[];
+    const amts = plan.map((p,i)=>Number(document.getElementById('mp-'+i).value)||0);
+    // 검증: 입금 잔여 초과 / 계산서 미수 초과 금지
+    const useB={}, useV={};
+    for(let i=0;i<plan.length;i++){
+      if(amts[i]<0) return toast('금액은 0 이상이어야 합니다');
+      useB[plan[i].bId]=(useB[plan[i].bId]||0)+amts[i];
+      useV[plan[i].vId]=(useV[plan[i].vId]||0)+amts[i];
+    }
+    for(const id in useB){ const b=State.bank.find(x=>x.id===id); if(useB[id]>Number(b.deposit)-bankMatched(b)) return toast('입금 잔여액을 초과해 배정할 수 없습니다'); }
+    for(const id in useV){ const v=State.invoices.find(x=>x.id===id); if(useV[id]>invoiceTotal(v)-invPaidAmt(id)) return toast('계산서 미수금액을 초과해 배정할 수 없습니다'); }
+    plan.forEach((p,i)=>{
+      if(amts[i]<=0) return;
+      const b=State.bank.find(x=>x.id===p.bId);
+      b.matches = bankMatches(b).slice();
+      const ex = b.matches.find(m=>m.invoiceId===p.vId);
+      if(ex) ex.amount = (Number(ex.amount)||0)+amts[i]; else b.matches.push({invoiceId:p.vId, amount:amts[i]});
+      b.matchInvoiceId = null;
+    });
+    Match._refreshPaid(Object.keys(useV));
+    UI.closeModal();
     State.saveAll();
-    matchSel = { invId:null, bankId:null };
+    matchSel = { inv:[], bank:[] };
     renderMatch(); toast('매칭 완료');
+  },
+  _refreshPaid(ids){
+    ids.forEach(id=>{
+      const v=State.invoices.find(x=>x.id===id); if(!v) return;
+      const paid=invPaidAmt(id);
+      if(paid>=invoiceTotal(v)&&paid>0){
+        v.paid=true;
+        let last=''; State.bank.forEach(b=>{ if(bankMatches(b).some(m=>m.invoiceId===id) && (b.date||'')>last) last=b.date; });
+        v.paidDate=last;
+      } else { v.paid=false; v.paidDate=''; }
+    });
   },
   unlink(bankId){
     const b = State.bank.find(x=>x.id===bankId); if(!b) return;
-    const v = State.invoices.find(x=>x.id===b.matchInvoiceId);
-    if(v){ v.paid = false; v.paidDate = ''; }
-    b.matchInvoiceId = null;
+    const ids = bankMatches(b).map(m=>m.invoiceId);
+    b.matches = []; b.matchInvoiceId = null;
+    Match._refreshPaid(ids);
     State.saveAll(); renderMatch(); toast('매칭이 해제되었습니다');
   }
 };
@@ -3260,8 +3331,8 @@ const _conv={
   ctFrom:function(r){return{id:r.id,no:r.no,year:r.year,typeCode:r.type_code,name:r.name,client:r.client,supply:Number(r.supply||0),vat:Number(r.vat||0),toe:r.toe,grade:r.grade,payKinds:r.pay_kinds||[],manager:r.manager,contractDate:r.contract_date,memo:r.memo};},
   invTo:function(v){return{id:v.id,contract_id:v.contractId,kind:v.kind,issue_date:v.issueDate||null,supply:v.supply||0,vat:v.vat||0,paid:v.paid||false,paid_date:v.paidDate||null,memo:v.memo||null};},
   invFrom:function(r){return{id:r.id,contractId:r.contract_id,kind:r.kind,issueDate:_toDateOnly(r.issue_date),supply:Number(r.supply||0),vat:Number(r.vat||0),paid:r.paid,paidDate:_toDateOnly(r.paid_date),memo:r.memo};},
-  bankTo:function(b){return{id:b.id,date:b.date,bank_desc:b.desc||'',deposit:b.deposit||0,withdraw:b.withdraw||0,balance:b.balance||0,bank_name:b.bankName||'',memo:b.memo||null,match_invoice_id:b.matchInvoiceId||null};},
-  bankFrom:function(r){return{id:r.id,date:r.date,desc:r.bank_desc,deposit:Number(r.deposit||0),withdraw:Number(r.withdraw||0),balance:Number(r.balance||0),bankName:r.bank_name,memo:r.memo,matchInvoiceId:r.match_invoice_id};},
+  bankTo:function(b){return{id:b.id,date:b.date,bank_desc:b.desc||'',deposit:b.deposit||0,withdraw:b.withdraw||0,balance:b.balance||0,bank_name:b.bankName||'',memo:b.memo||null,match_invoice_id:(b.matches&&b.matches.length)?JSON.stringify(b.matches):null};},
+  bankFrom:function(r){return{id:r.id,date:r.date,desc:r.bank_desc,deposit:Number(r.deposit||0),withdraw:Number(r.withdraw||0),balance:Number(r.balance||0),bankName:r.bank_name,memo:r.memo,matches:parseMatches(r.match_invoice_id,Number(r.deposit||0)),matchInvoiceId:null};},
   savTo:function(s){return{id:s.id,name:s.name,bank_name:s.bankName||'',monthly:s.monthly||0,start_date:s.start||s.startDate||null,maturity:s.maturity||null,payments:s.payments||[],memo:s.memo||null,type:s.type||'적금',principal:s.principal||0,rate:s.rate||0,interest:s.interest||0};},
   savFrom:function(r){return{id:r.id,name:r.name,bankName:r.bank_name,monthly:Number(r.monthly||0),start:r.start_date,startDate:r.start_date,maturity:r.maturity,payments:r.payments||[],memo:r.memo,type:r.type||'적금',principal:Number(r.principal||0),rate:Number(r.rate||0),interest:Number(r.interest||0)};},
   hrTo:function(h){return{id:h.id,name:h.name,dept:h.dept||null,position:h.position||null,rank:h.rank||null,join_date:h.joinDate||null,status:h.status||'재직',birth:h.birth||null,email:h.email||null,phone:h.phone||null,memo:h.memo||null};},
