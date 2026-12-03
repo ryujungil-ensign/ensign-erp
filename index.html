@@ -1551,8 +1551,8 @@ function _renderContracts(){
     return `<tr>
       <td style="font-size:12px"><b>${esc(c.no)}</b></td>
       <td><span class="tag ${TYPE_TAG[c.typeCode]||'t5'}" style="font-size:11px">${TYPE_CODES[c.typeCode]||''}</span></td>
-      <td style="max-width:100px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.client)}">${esc(c.client)}</td>
-      <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.name)}">${esc(c.name)}${c.typeCode==='04'&&c.grade?` <span class="tag gray" style="font-size:11px">${esc(c.grade)}등급</span>`:''}</td>
+      <td style="max-width:170px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.client)}${c.bizNo?' ('+esc(c.bizNo)+')':''}">${esc(c.client)}</td>
+      <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.name)}">${esc(c.name)}${c.typeCode==='04'&&c.grade?` <span class="tag gray" style="font-size:11px">${esc(c.grade)}등급</span>`:''}</td>
       <td class="ctr">${esc(c.contractDate||'-')}</td>
       <td class="num">${fmt.money(c.supply)}</td>
       <td class="num">${fmt.money(c.vat)}</td>
@@ -1623,9 +1623,9 @@ Views.contracts = function(){
     </div>
     <div class="card" style="margin:0"><div class="bd np tbl-wrap">
       <table class="grid"><thead><tr>
-        <th style="width:110px">계약번호</th><th style="width:80px">사업본부</th><th style="width:100px">업체명</th><th style="width:140px">계약명</th><th class="ctr" style="width:82px">계약일</th>
-        <th class="num" style="width:88px">공급가액</th><th class="num" style="width:76px">부가세</th><th class="num" style="width:88px">합계</th><th class="num" style="width:76px">입금액</th>
-        <th class="ctr" style="width:56px">담당자</th><th class="ctr" style="width:100px">결제방식</th><th class="ctr" style="width:86px">관리</th>
+        <th style="width:108px">계약번호</th><th style="width:84px">사업본부</th><th style="width:170px">업체명</th><th style="width:240px">계약명</th><th class="ctr" style="width:86px">계약일</th>
+        <th class="num" style="width:92px">공급가액</th><th class="num" style="width:80px">부가세</th><th class="num" style="width:92px">합계</th><th class="num" style="width:84px">입금액</th>
+        <th class="ctr" style="width:64px">담당자</th><th class="ctr" style="width:110px">결제방식</th><th class="ctr" style="width:90px">관리</th>
       </tr></thead><tbody id="ct-tbody"></tbody></table>
     </div></div>`;
   _renderContracts();
