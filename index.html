@@ -5349,12 +5349,22 @@ document.addEventListener('compositionstart', e=>{ if(e.target.id==='equip-searc
 document.addEventListener('compositionend',   e=>{ if(e.target.id==='equip-search'){ _equipIme.composing=false; equipFilter.q=e.target.value; _renderEquip(); }});
 function equipSearchInput(e){ if(_equipIme.composing) return; equipFilter.q=e.target.value; _renderEquip(); }
 
+// 장비번호 정렬: 첫 글자 한글 우선, 이후 오름차순(숫자는 자연수 순), 번호 없는 장비는 맨 뒤
+function equipNoCmp(a,b){
+  const x=String(a.equipNo||'').trim(), y=String(b.equipNo||'').trim();
+  if(!x&&!y) return (a.equipName||'').localeCompare(b.equipName||'','ko');
+  if(!x) return 1; if(!y) return -1;
+  const hg=ch=>/[가-힣ㄱ-ㅎ]/.test(ch)?0:1;
+  const hx=hg(x[0]), hy=hg(y[0]);
+  if(hx!==hy) return hx-hy;
+  return x.localeCompare(y,'ko',{numeric:true,sensitivity:'base'});
+}
 function _equipRows(){
   return (State.equip||[]).filter(eq=>{
     if(!equipFilter.q) return true;
     const q = equipFilter.q.toLowerCase();
     return ((eq.equipName||'')+(eq.equipNo||'')+(eq.sn||'')).toLowerCase().includes(q);
-  }).sort((a,b)=>(a.equipName||'').localeCompare(b.equipName||''));
+  }).sort(equipNoCmp);
 }
 
 function _renderEquip(){
