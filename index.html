@@ -1647,6 +1647,7 @@ const Contracts = {
         <div class="fld"><label>계약일</label><input id="f-cdate" type="date" value="${esc(c?c.contractDate:'')}"></div>
         <div class="fld w2"><label>계약명</label><input id="f-name" value="${esc(c?c.name:'')}"></div>
         <div class="fld"><label>업체명</label><input id="f-client" value="${esc(c?c.client:'')}"></div>
+        <div class="fld"><label>사업자번호</label><input id="f-bizno" maxlength="12" placeholder="000-00-00000" value="${esc(c?(c.bizNo||''):'')}" oninput="(function(el){var d=el.value.replace(/\D/g,'').slice(0,10);el.value=d.length>5?d.slice(0,3)+'-'+d.slice(3,5)+'-'+d.slice(5):d.length>3?d.slice(0,3)+'-'+d.slice(3):d;})(this)"></div>
         <div class="fld"><label>공급가액</label><input id="f-supply" class="num" value="${c?fmt.num(c.supply):''}" oninput="Contracts.calcVat()" style="text-align:right"></div>
         <div class="fld"><label>부가세 (자동 10%)</label><input id="f-vat" value="${c?fmt.num(c.vat):''}" style="text-align:right"></div>
         <div class="fld" id="toe-wrap" style="display:${(!c||c.typeCode==='04')?'flex':'none'}">
@@ -1720,6 +1721,7 @@ const Contracts = {
       no: g('f-no').value,
       name,
       client: g('f-client').value.trim(),
+      bizNo: g('f-bizno').value.trim(),
       contractDate: g('f-cdate').value,
       manager: g('f-manager').value.trim(),
       supply: fmt.parseNum(g('f-supply').value),
@@ -1865,6 +1867,7 @@ const Contracts = {
             no: nextContractNo(year, typeCode),
             name,
             client: String(get(['업체명','거래처','업체'])||'').trim(),
+            bizNo: String(get(['사업자번호','사업자등록번호'])||'').trim(),
             contractDate: cdate==='' ? '' : cdate,
             manager: String(get(['담당자'])||'').trim(),
             supply, vat, toe,
@@ -3327,8 +3330,8 @@ const SupaAuth = {
 /* ===== SupaDB — 데이터 저장/로드 ===== */
 function _toDateOnly(v){ if(!v) return v; var s=String(v); return s.length>10 ? s.slice(0,10) : s; }
 const _conv={
-  ctTo:function(c){return{id:c.id,no:c.no,year:c.year,type_code:c.typeCode,name:c.name,client:c.client,supply:c.supply||0,vat:c.vat||0,toe:c.toe||null,grade:c.grade||null,pay_kinds:c.payKinds||[],manager:c.manager||null,contract_date:c.contractDate||null,memo:c.memo||null};},
-  ctFrom:function(r){return{id:r.id,no:r.no,year:r.year,typeCode:r.type_code,name:r.name,client:r.client,supply:Number(r.supply||0),vat:Number(r.vat||0),toe:r.toe,grade:r.grade,payKinds:r.pay_kinds||[],manager:r.manager,contractDate:r.contract_date,memo:r.memo};},
+  ctTo:function(c){return{id:c.id,no:c.no,year:c.year,type_code:c.typeCode,name:c.name,client:c.client,biz_no:c.bizNo||null,supply:c.supply||0,vat:c.vat||0,toe:c.toe||null,grade:c.grade||null,pay_kinds:c.payKinds||[],manager:c.manager||null,contract_date:c.contractDate||null,memo:c.memo||null};},
+  ctFrom:function(r){return{id:r.id,no:r.no,year:r.year,typeCode:r.type_code,name:r.name,client:r.client,bizNo:r.biz_no||'',supply:Number(r.supply||0),vat:Number(r.vat||0),toe:r.toe,grade:r.grade,payKinds:r.pay_kinds||[],manager:r.manager,contractDate:r.contract_date,memo:r.memo};},
   invTo:function(v){return{id:v.id,contract_id:v.contractId,kind:v.kind,issue_date:v.issueDate||null,supply:v.supply||0,vat:v.vat||0,paid:v.paid||false,paid_date:v.paidDate||null,memo:v.memo||null};},
   invFrom:function(r){return{id:r.id,contractId:r.contract_id,kind:r.kind,issueDate:_toDateOnly(r.issue_date),supply:Number(r.supply||0),vat:Number(r.vat||0),paid:r.paid,paidDate:_toDateOnly(r.paid_date),memo:r.memo};},
   bankTo:function(b){return{id:b.id,date:b.date,bank_desc:b.desc||'',deposit:b.deposit||0,withdraw:b.withdraw||0,balance:b.balance||0,bank_name:b.bankName||'',memo:b.memo||null,match_invoice_id:(b.matches&&b.matches.length)?JSON.stringify(b.matches):null};},
