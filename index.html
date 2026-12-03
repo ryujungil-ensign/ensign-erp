@@ -5323,6 +5323,7 @@ let equipFilter = { q:'' };
 
 let equipTab = 'list'; // 'list'=장비목록, 'byPerson'=개인별 보유현황
 Views.equip = function(){
+  if(State.equipMgrs===undefined){ State.equipMgrs=[]; Equip.loadMgrs(); }
   document.getElementById('content').innerHTML = `
     <div class="toolbar sticky-toolbar">
       <button class="btn ${equipTab==='list'?'pri':''}" onclick="equipTab='list';Views.equip()">📋 장비목록</button>
@@ -5334,6 +5335,7 @@ Views.equip = function(){
       <span class="sp"></span>
       <span id="equip-summary" style="font-size:12.5px;color:var(--ink2)"></span>
       ${equipTab==='list' ? `
+      ${_supaProfile?.role==='관리자'?'<button class="btn" onclick="Equip.manageMgrs()">👑 장비관리자 지정</button>':''}
       <button class="btn" id="eq-multi-btn" style="background:#fff3e0;border-color:#ffcc80;color:#e65100" onclick="Equip.handoverSelected()">🔄 선택장비 일괄 인수인계 (<span id="eq-sel-cnt">0</span>)</button>
       <button class="btn" onclick="Equip.template()">업로드 양식</button>
       <label class="btn">엑셀 일괄등록<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="Equip.importXlsx(this)"></label>
@@ -5423,7 +5425,10 @@ function _renderEquip(){
         ${confirmBtn}
         ${eq.pendingHandoverId
           ? `<button class="btn sm" disabled style="background:#e0e0e0;border-color:#bdbdbd;color:#757575;cursor:not-allowed" title="${esc(eq.pendingHolderName||'')}님 인수확인 대기중">⏳ 인수인계 진행중</button>`
-          : `<button class="btn sm" style="background:#fff3e0;border-color:#ffcc80;color:#e65100" onclick="Equip.handover('${eq.id}')">🔄 인수인계</button>`}
+          : eq.holderName
+            ? `<button class="btn sm" disabled style="background:#e0e0e0;border-color:#bdbdbd;color:#757575;cursor:not-allowed" title="${esc(eq.holderName)}님이 보유중입니다. 반납 후 인수인계할 수 있습니다.">🔒 보유중</button>
+               <button class="btn sm" style="background:#e8f5e9;border-color:#a5d6a7;color:#2e7d32" onclick="Equip.returnEq('${eq.id}')">↩ 반납</button>`
+            : `<button class="btn sm" style="background:#fff3e0;border-color:#ffcc80;color:#e65100" onclick="Equip.handover('${eq.id}')">🔄 인수인계</button>`}
         <button class="btn sm" onclick="Equip.history('${eq.id}')">이력${histCount?'('+histCount+')':''}</button>
         <button class="btn sm" onclick="Equip.edit('${eq.id}')">수정</button>
         <button class="btn sm" style="color:#6d4c41" onclick="Equip.dispose('${eq.id}')">폐기</button>
@@ -5440,7 +5445,7 @@ function _renderEquip(){
           <th class="ctr" style="width:34px"><input type="checkbox" title="전체선택" onchange="Equip.selAll(this.checked)"></th><th>장비명</th><th style="width:110px">장비번호</th><th style="width:130px">SN</th>
           <th style="width:120px">현재 보유자</th>
           <th style="width:150px">검교정이력</th><th class="ctr" style="width:80px">구입년도</th>
-          <th class="ctr" style="width:290px">관리</th>
+          <th class="ctr" style="width:340px">관리</th>
           <th>고장이력</th>
         </tr></thead>
         <tbody>${rows}</tbody>
@@ -5613,6 +5618,89 @@ const Equip = {
   },
 
   /* 인수인계 모달: 현재 보유자 → 새 보유자에게 장비를 넘김 */
+  /* 반납: 보유자 → 보관중(미배정). 반납하면 다시 인수인계 가능 */
+  async returnEq(id){
+    const eq=(State.equip||[]).find(e=>e.id===id); if(!eq) return;
+    if(eq.pendingHandoverId){ toast('⚠ 인수확인 대기중인 장비는 반납할 수 없습니다.'); return; }
+    if(!eq.holderName){ toast('이미 보관중(미배정)입니다'); return; }
+    if(!confirm('['+eq.equipName+'] 장비를 '+eq.holderName+'님으로부터 반납(보관중) 처리할까요?')) return;
+    if(!eq.handoverHistory) eq.handoverHistory=[];
+    eq.handoverHistory.push({id:DB.uid(),fromName:eq.holderName,toName:'(반납/보관중)',date:todayStr(),memo:'',confirmStatus:'auto',confirmedAt:null,workingOk:null,workingNote:''});
+    eq.holderName=''; eq.holderSince='';
+    try{ await State.saveAll(); toast('↩ 반납 처리되었습니다'); }catch(e){ toast('❌ 처리 실패: '+e.message); return; }
+    Views.equip();
+  },
+
+  /* 장비관리자 (이력 편집 권한) */
+  isManager(){
+    const me=_supaProfile; if(!me) return false;
+    if(me.role==='관리자') return true;
+    return (State.equipMgrs||[]).includes(me.name);
+  },
+  async loadMgrs(){
+    try{
+      const {data}=await supa.from('auth_settings').select('*').eq('id',2).maybeSingle();
+      State.equipMgrs=(data&&data.users&&data.users.equipManagers)||[];
+    }catch(e){ State.equipMgrs=State.equipMgrs||[]; }
+  },
+  manageMgrs(){
+    if(_supaProfile?.role!=='관리자'){ toast('관리자만 지정할 수 있습니다'); return; }
+    const staff=(State.hr||[]).filter(h=>h.status==='재직'||!h.status).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    const cur=State.equipMgrs||[];
+    UI.openModal('장비관리자 지정',
+      `<div style="font-size:12.5px;color:var(--ink2);margin-bottom:10px">체크된 직원은 장비 인수인계 이력을 수정·삭제할 수 있습니다. (관리자는 항상 가능)</div>
+       <div style="max-height:50vh;overflow:auto">${staff.map(h=>`<label style="display:block;padding:4px 0"><input type="checkbox" class="eqm-chk" value="${esc(h.name)}" ${cur.includes(h.name)?'checked':''}> ${esc(h.name)} <span style="color:var(--ink3);font-size:12px">${esc(h.dept||'')} ${esc(h.rank||'')}</span></label>`).join('')}</div>`,
+      [{label:'취소',onClick:UI.closeModal},{label:'저장',cls:'pri',onClick:()=>Equip.saveMgrs()}]);
+  },
+  async saveMgrs(){
+    const names=[...document.querySelectorAll('.eqm-chk:checked')].map(c=>c.value);
+    try{
+      const {error}=await supa.from('auth_settings').upsert({id:2,roles:{},users:{equipManagers:names}});
+      if(error) throw error;
+      State.equipMgrs=names; UI.closeModal(); toast('✅ 장비관리자가 저장되었습니다 ('+names.length+'명)');
+    }catch(e){ toast('❌ 저장 실패: '+e.message); }
+  },
+
+  /* 이력 편집 (장비관리자 전용) */
+  editHist(equipId,recId){
+    if(!Equip.isManager()){ toast('장비관리자만 이력을 수정할 수 있습니다'); return; }
+    const eq=(State.equip||[]).find(e=>e.id===equipId); if(!eq) return;
+    const h=(eq.handoverHistory||[]).find(x=>x.id===recId); if(!h) return;
+    UI.openModal('이력 수정 — '+esc(eq.equipName),
+      `<div class="frm">
+        <div class="fld"><label>일자</label><input type="date" id="eh-date" value="${esc(h.date||'')}"></div>
+        <div class="fld"><label>확인상태</label><select id="eh-status">
+          <option value="pending" ${h.confirmStatus==='pending'?'selected':''}>확인대기중</option>
+          <option value="confirmed" ${h.confirmStatus==='confirmed'?'selected':''}>확인완료</option>
+          <option value="auto" ${h.confirmStatus==='auto'?'selected':''}>반납/기타</option></select></div>
+        <div class="fld"><label>인계자</label><input id="eh-from" value="${esc(h.fromName||'')}"></div>
+        <div class="fld"><label>인수자</label><input id="eh-to" value="${esc(h.toName||'')}"></div>
+        <div class="fld"><label>정상작동</label><select id="eh-ok"><option value="">-</option><option value="1" ${h.workingOk===true?'selected':''}>정상</option><option value="0" ${h.workingOk===false?'selected':''}>이상있음</option></select></div>
+        <div class="fld"><label>이상내용</label><input id="eh-note" value="${esc(h.workingNote||'')}"></div>
+        <div class="fld w2"><label>비고</label><input id="eh-memo" value="${esc(h.memo||'')}"></div>
+      </div>`,
+      [{label:'취소',onClick:()=>Equip.history(equipId)},{label:'저장',cls:'pri',onClick:()=>Equip.saveHist(equipId,recId)}]);
+  },
+  async saveHist(equipId,recId){
+    if(!Equip.isManager()) return;
+    const eq=(State.equip||[]).find(e=>e.id===equipId); if(!eq) return;
+    const h=(eq.handoverHistory||[]).find(x=>x.id===recId); if(!h) return;
+    const g=i=>document.getElementById(i).value;
+    h.date=g('eh-date'); h.confirmStatus=g('eh-status'); h.fromName=g('eh-from').trim(); h.toName=g('eh-to').trim();
+    h.workingOk=g('eh-ok')===''?null:g('eh-ok')==='1'; h.workingNote=g('eh-note').trim(); h.memo=g('eh-memo').trim();
+    if(h.confirmStatus!=='pending' && eq.pendingHandoverId===h.id){ delete eq.pendingHandoverId; eq.pendingHandoverId=null; eq.pendingHolderName=null; }
+    try{ await State.saveAll(); toast('✅ 이력이 수정되었습니다'); }catch(e){ toast('❌ 저장 실패: '+e.message); return; }
+    Equip.history(equipId);
+  },
+  async delHist(equipId,recId){
+    if(!Equip.isManager()){ toast('장비관리자만 이력을 삭제할 수 있습니다'); return; }
+    const eq=(State.equip||[]).find(e=>e.id===equipId); if(!eq) return;
+    if(!confirm('이 이력을 삭제할까요?')) return;
+    eq.handoverHistory=(eq.handoverHistory||[]).filter(x=>x.id!==recId);
+    if(eq.pendingHandoverId===recId){ eq.pendingHandoverId=null; eq.pendingHolderName=null; }
+    try{ await State.saveAll(); toast('이력이 삭제되었습니다'); }catch(e){ toast('❌ 삭제 실패: '+e.message); return; }
+    Equip.history(equipId);
+  },
   dispose(id){
     const eq=(State.equip||[]).find(e=>e.id===id); if(!eq) return;
     if(eq.pendingHandoverId){ toast('⚠ 인수확인 대기중인 장비는 폐기할 수 없습니다. 먼저 인수확인을 처리하세요.'); return; }
@@ -5841,6 +5929,7 @@ const Equip = {
     const eq = (State.equip||[]).find(e=>e.id===id);
     if(!eq) return;
     const hist = (eq.handoverHistory||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    const mgr = Equip.isManager();
     const rows = hist.length
       ? hist.map(h=>{
           let statusTag;
@@ -5859,15 +5948,16 @@ const Equip = {
             <td>${esc(h.fromName||'-')} → <b>${esc(h.toName||'-')}</b>${note}</td>
             <td class="ctr">${statusTag}</td>
             <td style="font-size:12px;color:var(--ink3)">${esc(h.memo||'')}</td>
+            ${mgr?`<td class="ctr" style="white-space:nowrap"><button class="btn sm" onclick="Equip.editHist('${eq.id}','${h.id}')">수정</button> <button class="btn sm dgr" onclick="Equip.delHist('${eq.id}','${h.id}')">삭제</button></td>`:''}
           </tr>`;
         }).join('')
-      : `<tr><td colspan="4"><div class="empty">인수인계 이력이 없습니다</div></td></tr>`;
+      : `<tr><td colspan="5"><div class="empty">인수인계 이력이 없습니다</div></td></tr>`;
     const body = `
       <div style="margin-bottom:10px;font-size:13px;color:var(--ink2)">
-        <b>${esc(eq.equipName)}</b> ${eq.equipNo?'('+esc(eq.equipNo)+')':''} · 현재 보유자: ${eq.holderName?esc(eq.holderName):'미배정(보관중)'}
+        <b>${esc(eq.equipName)}</b> ${eq.equipNo?'('+esc(eq.equipNo)+')':''} · 현재 보유자: ${eq.holderName?esc(eq.holderName):'미배정(보관중)'}${mgr?' · <span style="color:var(--brand)">장비관리자: 이력 수정 가능</span>':''}
       </div>
       <table class="grid" style="font-size:13px">
-        <thead><tr><th style="width:100px">일자</th><th>인계 내역</th><th class="ctr" style="width:140px">확인상태</th><th>비고</th></tr></thead>
+        <thead><tr><th style="width:100px">일자</th><th>인계 내역</th><th class="ctr" style="width:140px">확인상태</th><th>비고</th>${mgr?'<th class="ctr" style="width:110px">관리</th>':''}</tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
     UI.openModal('인수인계 이력 — '+esc(eq.equipName), body, [
