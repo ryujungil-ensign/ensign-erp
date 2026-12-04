@@ -353,7 +353,9 @@ const UI = {
       const el = document.createElement('button');
       el.className = 'btn ' + (b.cls||'');
       el.textContent = b.label;
-      el.onclick = b.onClick;
+      // 수정 창의 '저장' 버튼: 저장 전에 한 번 더 확인
+      const needConfirm = /수정|구성|보고서 관리/.test(title) && /저장/.test(b.label||'') && !/삭제/.test(b.label||'') && typeof b.onClick==='function';
+      el.onclick = needConfirm ? function(ev){ if(!confirm('수정한 내용을 저장할까요?')) return; return b.onClick.call(this,ev); } : b.onClick;
       f.appendChild(el);
     });
     document.getElementById('modal-ovl').classList.add('show');
