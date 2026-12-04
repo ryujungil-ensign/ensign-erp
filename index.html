@@ -3948,7 +3948,7 @@ const HR = {
             <option value="">선택</option>
             ${HR_RANKS.map(r=>`<option ${e&&e.rank===r?'selected':''}>${r}</option>`).join('')}
           </select></div>
-        <div class="fld"><label>직책</label><input id="hr-pos" placeholder="팀장, 본부장 등" value="${esc(e?e.position||'':'')}"></div>
+        <div class="fld"><label>직책</label><input id="hr-pos" list="hr-pos-list" placeholder="선택 또는 직접 입력" value="${esc(e?e.position||'':'')}"><datalist id="hr-pos-list"><option value="본부장"><option value="팀장"><option value="팀원"><option value="연구원"></datalist></div>
         <div class="fld"><label>입사일</label><input id="hr-join" type="date" value="${esc(e?e.joinDate||'':'')}"></div>
         <div class="fld"><label>재직상태</label>
           <select id="hr-status" onchange="HR.toggleLeave(this.value)">
@@ -4012,7 +4012,7 @@ const HR = {
       ['이름','필수'],
       ['부서','탄소전략수립 / 신사업기획팀 / 기계설비성능 / 에너지진단팀 / 경영지원'],
       ['직급','대표이사 / 전무 / 상무 / 이사 / 감사 / 부장 / 차장 / 과장 / 대리 / 주임 / 사원 / 전문위원'],
-      ['직책','팀장, 본부장 등 자유 입력 (선택)'],
+      ['직책','본부장, 팀장, 팀원, 연구원 등 (선택)'],
       ['입사일','YYYY-MM-DD 형식'],
       ['재직상태','재직 / 휴직 / 퇴직 (비우면 재직)'],
       ['퇴사일','재직상태가 퇴직일 때만 입력. YYYY-MM-DD'],
