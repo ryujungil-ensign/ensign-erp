@@ -261,7 +261,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261204-3';
+const BUILD_ID = '20261204-4';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -1991,7 +1991,14 @@ function _invHtml(){
       if(!((c.no||'')+(c.name||'')+(c.client||'')).toLowerCase().includes(q)) return false;
     }
     return true;
-  }).sort((a,b)=>(b.no||'').localeCompare(a.no||''));
+  }).sort((a,b)=>{
+    // 최근 발행일 순: 계약별 가장 최근 발행일(발행년도 필터가 있으면 해당 연도 내) 기준 내림차순, 발행 없는 계약은 뒤로
+    const last=c=>State.invoices.filter(v=>v.contractId===c.id && v.issueDate && (!invFilter.year||v.issueDate.slice(0,4)===invFilter.year))
+      .reduce((m,v)=>v.issueDate>m?v.issueDate:m,'');
+    const la=last(a), lb=last(b);
+    if(la!==lb) return lb.localeCompare(la);
+    return (b.no||'').localeCompare(a.no||'');
+  });
   let html='', grandIssued=0, grandUnpaid=0, grandIssuedSupply=0, grandUnpaidSupply=0, grandCnt=0;
   cts.forEach(c=>{
     const invs = INV_KINDS.map(k=>contractInvoices(c.id).find(v=>v.kind===k)).filter(Boolean);
