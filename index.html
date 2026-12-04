@@ -232,6 +232,41 @@ table.dz td.num-ro{padding:6px 9px;text-align:right;font-variant-numeric:tabular
 const SUPA_URL    = 'https://gfrpeidcpnvlofuutndv.supabase.co';
 const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
+/* ===== 새 버전 자동 감지 =====
+   배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
+const BUILD_ID = '20261204-1';
+const VersionCheck = {
+  _shown:false,
+  async check(auto){
+    if(location.protocol==='file:') return;
+    try{
+      const url = location.origin + location.pathname + (location.pathname.endsWith('/')?'index.html':'') + '?_vc=' + Date.now();
+      const res = await fetch(url, {cache:'no-store'});
+      if(!res.ok) return;
+      const txt = await res.text();
+      const m = txt.match(/const BUILD_ID = '([^']+)'/);
+      if(!m || m[1]===BUILD_ID) return;
+      // 로그인 직후 첫 확인에서는 저장 중인 작업이 없으므로 한 번만 자동 새로고침
+      let tried=''; try{ tried=sessionStorage.getItem('ensign_vc_reload')||''; }catch(e){}
+      if(auto && tried!==m[1]){
+        try{ sessionStorage.setItem('ensign_vc_reload', m[1]); }catch(e){}
+        location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]));
+        return;
+      }
+      VersionCheck.banner();
+    }catch(e){}
+  },
+  banner(){
+    if(VersionCheck._shown) return; VersionCheck._shown=true;
+    const b=document.createElement('div');
+    b.style.cssText='position:fixed;top:0;left:0;right:0;background:#e65100;color:#fff;padding:10px 16px;text-align:center;font-size:13px;font-weight:600;z-index:99999;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+    b.innerHTML='🔔 새 버전이 배포되었습니다. 작업 중인 내용을 저장한 뒤 <button style="margin-left:8px;padding:4px 12px;border:0;border-radius:6px;background:#fff;color:#e65100;font-weight:700;cursor:pointer" onclick="location.replace(location.pathname+\'?v=\'+Date.now())">지금 새로고침</button>';
+    document.body.appendChild(b);
+  }
+};
+window.addEventListener('load', ()=>setTimeout(()=>VersionCheck.check(true), 1500));
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) VersionCheck.check(false); });
+setInterval(()=>VersionCheck.check(false), 5*60*1000);
 const UPDATE_URL  = 'https://ryujungillrqa-dev.github.io/ensign-erp/version.json';
 const DOWNLOAD_URL= 'https://ryujungillrqa-dev.github.io/ensign-erp/ENsign_ERP_Setup.exe';
 const supa = window.supabase.createClient(SUPA_URL, SUPA_KEY);
