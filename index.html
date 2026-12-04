@@ -6,7 +6,11 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.js"></script>
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0e5e54">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ENsign ERP">
 <title>ENSIGN ERP — ㈜엔자인 운영관리시스템</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
@@ -146,6 +150,27 @@ table.dz td.num-ro{padding:6px 9px;text-align:right;font-variant-numeric:tabular
 @media(max-width:1100px){.match-grid{grid-template-columns:1fr}}
 .pick{outline:2px solid var(--brand)!important;background:var(--brand-soft)!important}
 
+#menu-btn{display:none;background:none;border:0;font-size:22px;line-height:1;padding:6px 8px;cursor:pointer;color:var(--ink)}
+#side-ovl{display:none}
+@media(max-width:820px){
+  html,body{overflow-x:hidden}
+  #menu-btn{display:block}
+  #sidebar{position:fixed;left:0;top:0;bottom:0;z-index:200;transform:translateX(-100%);transition:transform .22s ease;box-shadow:none;overflow-y:auto}
+  body.side-open #sidebar{transform:none;box-shadow:6px 0 24px rgba(0,0,0,.35)}
+  body.side-open #side-ovl{display:block;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:150}
+  #topbar{padding:0 10px;gap:8px}
+  #topbar .crumb,#topbar .today{display:none}
+  #page-title{font-size:16px}
+  #content{padding:10px 8px}
+  .toolbar{flex-wrap:wrap;gap:6px}
+  .toolbar input[type=search],.toolbar select{max-width:100%}
+  .frm{grid-template-columns:1fr !important}
+  .frm .fld.w2{grid-column:auto !important}
+  #modal-ovl{padding:10px 6px}
+  #modal{max-width:100% !important;width:100% !important}
+  .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .btn{padding:8px 12px}
+}
 @media print{#sidebar,#topbar,.toolbar,.btn{display:none!important}#content{padding:0}}
 </style>
 </head>
@@ -209,8 +234,10 @@ table.dz td.num-ro{padding:6px 9px;text-align:right;font-variant-numeric:tabular
   <div class="foot">v3.0 · Supabase</div>
 </aside>
 
+<div id="side-ovl" onclick="document.body.classList.remove('side-open')"></div>
 <div id="main">
   <header id="topbar">
+    <button id="menu-btn" aria-label="메뉴" onclick="document.body.classList.toggle('side-open')">☰</button>
     <h1 id="page-title">대시보드</h1>
     <span class="crumb" id="page-crumb"></span>
     <span class="sp"></span>
@@ -234,7 +261,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261204-2';
+const BUILD_ID = '20261204-3';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -265,6 +292,7 @@ const VersionCheck = {
     document.body.appendChild(b);
   }
 };
+window.addEventListener('hashchange', ()=>document.body.classList.remove('side-open'));
 window.addEventListener('load', ()=>setTimeout(()=>VersionCheck.check(true), 1500));
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) VersionCheck.check(false); });
 setInterval(()=>VersionCheck.check(false), 5*60*1000);
