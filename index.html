@@ -79,6 +79,7 @@ input,select,textarea{font-family:inherit;font-size:13px;color:var(--ink)}
 
 table.grid{width:100%;border-collapse:collapse;font-size:13px}
 table.grid th{background:#f7f9fa;border-bottom:1px solid var(--line);padding:6px 7px;text-align:left;font-size:11.5px;color:var(--ink2);font-weight:700;white-space:nowrap;position:sticky;top:0;z-index:2}
+table.grid td .btn{white-space:nowrap}
 table.grid td{border-bottom:1px solid var(--line2);padding:6px 7px;white-space:nowrap;vertical-align:middle;font-size:13px}
 table.grid tr:hover td{background:#f8fafb}
 table.grid td.num,table.grid th.num{text-align:right;font-variant-numeric:tabular-nums}
@@ -5421,7 +5422,7 @@ function _renderEquip(){
       <td>${holderTag}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(normCalText(eq.calibrationHistory))}">${esc(normCalText(eq.calibrationHistory)||'-')}</td>
       <td class="ctr">${esc(eq.purchaseYear||'-')}</td>
-      <td class="ctr">
+      <td class="ctr" style="white-space:nowrap">
         ${confirmBtn}
         ${eq.pendingHandoverId
           ? `<button class="btn sm" disabled style="background:#e0e0e0;border-color:#bdbdbd;color:#757575;cursor:not-allowed" title="${esc(eq.pendingHolderName||'')}님 인수확인 대기중">⏳ 인수인계 진행중</button>`
@@ -5429,7 +5430,7 @@ function _renderEquip(){
             ? `<button class="btn sm" disabled style="background:#e0e0e0;border-color:#bdbdbd;color:#757575;cursor:not-allowed" title="${esc(eq.holderName)}님이 보유중입니다. 반납 후 인수인계할 수 있습니다.">🔒 보유중</button>
                <button class="btn sm" style="background:#e8f5e9;border-color:#a5d6a7;color:#2e7d32" onclick="Equip.returnEq('${eq.id}')">↩ 반납</button>`
             : `<button class="btn sm" style="background:#fff3e0;border-color:#ffcc80;color:#e65100" onclick="Equip.handover('${eq.id}')">🔄 인수인계</button>`}
-        <button class="btn sm" onclick="Equip.history('${eq.id}')">이력${histCount?'('+histCount+')':''}</button>
+        <button class="btn sm" style="min-width:62px;white-space:nowrap" onclick="Equip.history('${eq.id}')">이력${histCount?'('+histCount+')':''}</button>
         <button class="btn sm" onclick="Equip.edit('${eq.id}')">수정</button>
         <button class="btn sm" style="color:#6d4c41" onclick="Equip.dispose('${eq.id}')">폐기</button>
         <button class="btn sm dgr" onclick="Equip.del('${eq.id}')">삭제</button>
