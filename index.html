@@ -132,6 +132,9 @@ table.dz td.lbl{background:#f7f9f8;padding:6px 9px;font-weight:700;font-size:11.
 table.dz td.ro{padding:6px 9px;background:#fbfcfc;color:var(--ink2)}
 table.dz td input,table.dz td select{width:100%;border:0;padding:6px 8px;background:transparent;font-size:12.5px}
 table.dz td input:focus,table.dz td select:focus{outline:2px solid var(--brand);outline-offset:-2px;background:#fff}
+table.dz tr.cthead button{transition:filter .12s,transform .08s,box-shadow .12s;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+table.dz tr.cthead button:hover{filter:brightness(1.12);box-shadow:0 3px 8px rgba(0,0,0,.28);transform:translateY(-1px)}
+table.dz tr.cthead button:active{filter:brightness(.88);transform:translateY(1px);box-shadow:inset 0 2px 4px rgba(0,0,0,.35)}
 table.dz td input:disabled{color:var(--ink);-webkit-text-fill-color:var(--ink);background:#fbfcfc;cursor:default;opacity:1}
 table.dz td input.num{text-align:right;font-variant-numeric:tabular-nums}
 table.dz tr.cthead td{background:var(--brand-soft);padding:7px 10px;font-weight:800;color:var(--brand2);border-top:2px solid var(--brand)}
@@ -262,7 +265,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261210-1';
+const BUILD_ID = '20261210-2';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
