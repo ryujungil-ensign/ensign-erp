@@ -132,6 +132,7 @@ table.dz td.lbl{background:#f7f9f8;padding:6px 9px;font-weight:700;font-size:11.
 table.dz td.ro{padding:6px 9px;background:#fbfcfc;color:var(--ink2)}
 table.dz td input,table.dz td select{width:100%;border:0;padding:6px 8px;background:transparent;font-size:12.5px}
 table.dz td input:focus,table.dz td select:focus{outline:2px solid var(--brand);outline-offset:-2px;background:#fff}
+table.dz td input:disabled{color:var(--ink);-webkit-text-fill-color:var(--ink);background:#fbfcfc;cursor:default;opacity:1}
 table.dz td input.num{text-align:right;font-variant-numeric:tabular-nums}
 table.dz tr.cthead td{background:var(--brand-soft);padding:7px 10px;font-weight:800;color:var(--brand2);border-top:2px solid var(--brand)}
 table.dz tr.inv-draft td{background:#fffbe6 !important}
@@ -261,7 +262,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261204-4';
+const BUILD_ID = '20261210-1';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -2013,17 +2014,19 @@ function _invHtml(){
     grandIssued+=issuedSum; grandUnpaid+=issuedSum-paidSum;
     grandIssuedSupply+=issuedSumSupply; grandUnpaidSupply+=issuedSumSupply-paidSumSupply;
     grandCnt+=issuedInvs.length;
+    const ed = Invoices._editing.has(c.id);
+    const dis = ed ? '' : 'disabled';
     const bodyRows=invs.map(v=>{
         const tot = invoiceTotal(v);
         return `<tr>
           <td class="lbl">${esc(v.kind)}</td>
-          <td><input type="date" id="f-date-${v.id}" value="${esc(v.issueDate||'')}" onchange="Invoices.setField('${v.id}','issueDate',this.value)"></td>
-          <td><input class="num" id="f-sup-${v.id}" value="${v.supply?fmt.num(v.supply):''}" oninput="Invoices.onSupplyLive('${v.id}',this)" onchange="Invoices.onSupply('${v.id}',this)"></td>
-          <td><input class="num" id="f-vat-${v.id}" value="${v.vat?fmt.num(v.vat):''}" oninput="Invoices.onVatLive('${v.id}',this)" onchange="Invoices.onVat('${v.id}',this)"></td>
+          <td><input ${dis} type="date" id="f-date-${v.id}" value="${esc(v.issueDate||'')}" onchange="Invoices.setField('${v.id}','issueDate',this.value)"></td>
+          <td><input ${dis} class="num" id="f-sup-${v.id}" value="${v.supply?fmt.num(v.supply):''}" oninput="Invoices.onSupplyLive('${v.id}',this)" onchange="Invoices.onSupply('${v.id}',this)"></td>
+          <td><input ${dis} class="num" id="f-vat-${v.id}" value="${v.vat?fmt.num(v.vat):''}" oninput="Invoices.onVatLive('${v.id}',this)" onchange="Invoices.onVat('${v.id}',this)"></td>
           <td class="num-ro" id="f-tot-${v.id}">${tot?fmt.num(tot):''}</td>
-          <td style="text-align:center"><input type="checkbox" id="f-paid-${v.id}" ${v.paid?'checked':''} onchange="Invoices.onPaid('${v.id}',this.checked)"></td>
-          <td><input type="date" id="f-pdate-${v.id}" value="${esc(v.paidDate||'')}" onchange="Invoices.setField('${v.id}','paidDate',this.value)"></td>
-          <td><input id="f-memo-${v.id}" value="${esc(v.memo||'')}" onchange="Invoices.setField('${v.id}','memo',this.value)"></td>
+          <td style="text-align:center"><input ${dis} type="checkbox" id="f-paid-${v.id}" ${v.paid?'checked':''} onchange="Invoices.onPaid('${v.id}',this.checked)"></td>
+          <td><input ${dis} type="date" id="f-pdate-${v.id}" value="${esc(v.paidDate||'')}" onchange="Invoices.setField('${v.id}','paidDate',this.value)"></td>
+          <td><input ${dis} id="f-memo-${v.id}" value="${esc(v.memo||'')}" onchange="Invoices.setField('${v.id}','memo',this.value)"></td>
         </tr>`;
       }).join('');
     html+=`
@@ -2033,10 +2036,18 @@ function _invHtml(){
           <b>${esc(c.no)}</b> · ${esc(c.name)} · ${esc(c.client)}
           <span style="float:right;display:flex;align-items:center;gap:8px">
             <span style="font-weight:600">계약 ${fmt.num(ctotal)}원 ｜ 발행 ${fmt.num(issuedSum)}원 ｜ 입금 ${fmt.num(paidSum)}원 ｜ 미수 <b style="color:${issuedSum-paidSum>0?'var(--red)':'inherit'}">${fmt.num(issuedSum-paidSum)}</b>원</span>
+            ${ed ? `
+            <button onclick="Invoices.addRow('${c.id}')"
+              style="padding:5px 11px;border-radius:6px;border:1.5px solid #9ecfbf;background:#fff;color:#0e5e54;font-size:12px;font-weight:700;cursor:pointer">＋ 계산서 행 등록</button>
             <button onclick="Invoices.cancelAll('${c.id}')"
+              style="padding:5px 11px;border-radius:6px;border:1.5px solid #e0b4b4;background:#fff5f5;color:#c62828;font-size:12px;font-weight:700;cursor:pointer">초기화</button>
+            <button onclick="Invoices.cancelEdit('${c.id}')"
               style="padding:5px 13px;border-radius:6px;border:1.5px solid #9ecfbf;background:#e8f4f0;color:#0e5e54;font-size:12px;font-weight:700;cursor:pointer">✕ 취소</button>
             <button onclick="Invoices.saveAll('${c.id}')"
-              style="padding:5px 15px;border-radius:6px;border:1.5px solid #0a4a42;background:#0e5e54;color:#fff;font-size:12.5px;font-weight:800;cursor:pointer">💾 저장</button>
+              style="padding:5px 15px;border-radius:6px;border:1.5px solid #0a4a42;background:#0e5e54;color:#fff;font-size:12.5px;font-weight:800;cursor:pointer">💾 저장</button>`
+            : `
+            <button onclick="Invoices.startEdit('${c.id}')"
+              style="padding:5px 15px;border-radius:6px;border:1.5px solid #0a4a42;background:#0e5e54;color:#fff;font-size:12.5px;font-weight:800;cursor:pointer">✏ 수정</button>`}
           </span>
         </td></tr>
         <tr><th style="width:84px">구분</th><th style="width:140px">발행일</th>
@@ -2099,6 +2110,49 @@ Views.invoices = function(){
 
 const Invoices = {
   byId(id){ return State.invoices.find(v=>v.id===id); },
+
+  /* ── 수정 모드: [수정] 버튼을 눌러야 해당 계약의 입력칸이 활성화됨 ── */
+  _editing: new Set(),
+  _snap: {},
+  startEdit(cid){
+    const c = contractById(cid); if(!c) return;
+    Invoices._snap[cid] = {
+      invs: JSON.parse(JSON.stringify(contractInvoices(cid))),
+      payKinds: (c.payKinds||[]).slice()
+    };
+    Invoices._editing.add(cid);
+    _renderInvoices();
+  },
+  cancelEdit(cid){
+    const snap = Invoices._snap[cid];
+    if(snap){
+      // 편집 중 새로 만든 행 제거, 나머지는 원래 값으로 복원
+      State.invoices = State.invoices.filter(v=>v.contractId!==cid).concat(snap.invs);
+      const c = contractById(cid); if(c) c.payKinds = snap.payKinds;
+    }
+    delete Invoices._snap[cid];
+    Invoices._editing.delete(cid);
+    _renderInvoices();
+  },
+  /* 계산서 행 등록: 결제방식(선급금/중도금/잔금 등) 행을 추가 */
+  addRow(cid){
+    const c = contractById(cid); if(!c) return;
+    const have = contractInvoices(cid).map(v=>v.kind);
+    const avail = INV_KINDS.filter(k=>!have.includes(k));
+    if(!avail.length){ toast('추가할 수 있는 구분이 없습니다 (모두 등록됨)'); return; }
+    UI.openModal('세금계산서 행 등록 — '+esc(c.no),
+      `<div class="frm"><div class="fld"><label>구분</label><select id="ir-kind">${avail.map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join('')}</select></div></div>
+       <div style="font-size:12px;color:var(--ink3);margin-top:8px">행을 추가한 뒤 발행일·금액을 입력하고 [저장]을 누르세요.</div>`,
+      [{label:'취소',onClick:UI.closeModal},{label:'추가',cls:'pri',onClick:()=>Invoices.doAddRow(cid)}]);
+  },
+  doAddRow(cid){
+    const kind = document.getElementById('ir-kind').value; if(!kind) return;
+    const c = contractById(cid);
+    State.invoices.push({ id:DB.uid(), contractId:cid, kind, planDate:'', issueDate:'', supply:0, vat:0, paid:false, paidDate:'', memo:'' });
+    if(c){ c.payKinds = c.payKinds||[]; if(!c.payKinds.includes(kind)) c.payKinds.push(kind); }
+    UI.closeModal();
+    _renderInvoices();
+  },
 
   /* ── 즉시 DOM 업데이트 + 저장은 saveAll로 ── */
   setField(id, field, val){
@@ -2183,7 +2237,8 @@ const Invoices = {
       v.paidDate = '';
       if(pdEl) pdEl.value = '';
     }
-    // 입금 상태는 즉시 Supabase에 저장 (순차 처리로 경쟁상태 방지)
+    // 수정 모드에서는 [저장] 시 함께 저장 (수정 모드가 아니면 즉시 저장)
+    if(v && Invoices._editing.has(v.contractId)) return;
     Invoices._queueSave();
   },
 
@@ -2219,6 +2274,7 @@ const Invoices = {
       if(memoEl) v.memo      = memoEl.value.trim();
       if(paidEl) v.paid      = paidEl.checked; // ← 체크박스 상태 반드시 반영
     });
+    if(!confirm('수정한 내용을 저장할까요?')) return;
     // 발행 합계 vs 계약금액 체크
     const ctotal     = (Number(c?.supply)||0)+(Number(c?.vat)||0);
     const issuedSum  = invs.filter(v=>v.issueDate).reduce((s,v)=>s+invoiceTotal(v),0);
@@ -2237,6 +2293,7 @@ const Invoices = {
       toast('❌ 저장 실패: '+e.message);
       return;
     }
+    Invoices._editing.delete(contractId); delete Invoices._snap[contractId];
     _renderInvoices();
   },
 
@@ -2269,6 +2326,7 @@ const Invoices = {
       if(vatEl)  vatEl.dataset.manual = '0';
     });
     toast('['+c?.no+'] 세금계산서가 초기화되었습니다');
+    Invoices._editing.delete(contractId); delete Invoices._snap[contractId]; _renderInvoices();
   },
 
   exportXlsx(){
