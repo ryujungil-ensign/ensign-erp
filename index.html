@@ -265,7 +265,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261221-1';
+const BUILD_ID = '20261227-1';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -1597,7 +1597,7 @@ Views.dashg = function(){
 /* =====================================================
    2) 계약관리
 ===================================================== */
-let ctFilter = { q:'', year:String(new Date().getFullYear()), type:'' };
+let ctFilter = { q:'', year:String(new Date().getFullYear()), type:'', sort:'no' };
 
 function _ctRows(){
   const list = State.contracts.filter(c=>{
@@ -1608,7 +1608,17 @@ function _ctRows(){
       if(!((c.no||'')+(c.name||'')+(c.client||'')+(c.manager||'')).toLowerCase().includes(q)) return false;
     }
     return true;
-  }).sort((a,b)=>(b.no||'').localeCompare(a.no||''));
+  }).sort((a,b)=>{
+    const byNo = (b.no||'').localeCompare(a.no||'');
+    if(ctFilter.sort==='dateDesc' || ctFilter.sort==='dateAsc'){
+      const da=a.contractDate||'', db=b.contractDate||'';
+      if(da!==db){
+        if(!da) return 1; if(!db) return -1;           // 계약일 없는 건은 항상 뒤로
+        return ctFilter.sort==='dateDesc' ? db.localeCompare(da) : da.localeCompare(db);
+      }
+    }
+    return byNo;
+  });
   return list;
 }
 function _renderContracts(){
@@ -1685,6 +1695,11 @@ Views.contracts = function(){
         ${Object.keys(TYPE_CODES).map(k=>`<option value="${k}" ${ctFilter.type===k?'selected':''}>${TYPE_CODES[k]}</option>`).join('')}
       </select>
       <input type="search" id="ct-search" placeholder="계약번호·계약명·업체명 검색" value="${esc(ctFilter.q)}" oninput="searchInput(event,'ct')" style="width:240px">
+      <select title="정렬" onchange="ctFilter.sort=this.value;_renderContracts()">
+        <option value="no" ${ctFilter.sort==='no'?'selected':''}>계약번호순</option>
+        <option value="dateDesc" ${ctFilter.sort==='dateDesc'?'selected':''}>계약일 최신순</option>
+        <option value="dateAsc" ${ctFilter.sort==='dateAsc'?'selected':''}>계약일 오래된순</option>
+      </select>
       <span class="sp"></span>
       <span id="ct-summary" style="font-size:12.5px;color:var(--ink2);white-space:nowrap"></span>
       <button class="btn" onclick="Contracts.template()">업로드 양식</button>
