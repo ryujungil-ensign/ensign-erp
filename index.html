@@ -265,7 +265,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261227-1';
+const BUILD_ID = '20261228-2';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -3490,8 +3490,8 @@ const _conv={
   savFrom:function(r){return{id:r.id,name:r.name,bankName:r.bank_name,monthly:Number(r.monthly||0),start:r.start_date,startDate:r.start_date,maturity:r.maturity,payments:r.payments||[],memo:r.memo,type:r.type||'적금',principal:Number(r.principal||0),rate:Number(r.rate||0),interest:Number(r.interest||0)};},
   hrTo:function(h){return{id:h.id,name:h.name,dept:h.dept||null,position:h.position||null,rank:h.rank||null,join_date:h.joinDate||null,status:h.status||'재직',birth:h.birth||null,email:h.email||null,phone:h.phone||null,memo:h.memo||null};},
   hrFrom:function(r){return{id:r.id,name:r.name,dept:r.dept,position:r.position,rank:r.rank,joinDate:r.join_date,status:r.status||'재직',birth:r.birth,email:r.email,phone:r.phone,memo:r.memo};},
-  ediagTo:function(d){return{id:d.id,contract_id:d.contractId,leader:d.leader||null,members:d.members||[],start_date:d.startDate||null,end_date:d.endDate||null,memo:d.memo||null,member_schedules:d.memberSchedules||{},files:d.files||{}};},
-  ediagFrom:function(r){return{id:r.id,contractId:r.contract_id,leader:r.leader,members:r.members||[],startDate:r.start_date,endDate:r.end_date,memo:r.memo,memberSchedules:r.member_schedules||{},files:r.files||{}};},
+  ediagTo:function(d){return{id:d.id,contract_id:d.contractId,leader:d.leader||null,members:d.members||[],start_date:d.startDate||null,end_date:d.endDate||null,memo:d.memo||null,member_schedules:d.memberSchedules||{},files:d.files||{},confirms:d.confirms||{}};},
+  ediagFrom:function(r){return{id:r.id,contractId:r.contract_id,leader:r.leader,members:r.members||[],startDate:r.start_date,endDate:r.end_date,memo:r.memo,memberSchedules:r.member_schedules||{},files:r.files||{},confirms:r.confirms||{}};},
   equipTo:function(e){return{id:e.id,equip_name:e.equipName||'',equip_no:e.equipNo||'',sn:e.sn||'',calibration_history:e.calibrationHistory||'',purchase_year:e.purchaseYear||'',failure_history:e.failureHistory||'',memo:e.memo||'',holder_name:e.holderName||'',holder_since:e.holderSince||'',handover_history:e.handoverHistory||[],pending_handover_id:e.pendingHandoverId||null,pending_holder_name:e.pendingHolderName||null,disposed:!!e.disposed,disposed_date:e.disposedDate||'',dispose_reason:e.disposeReason||''};},
   equipFrom:function(r){return{id:r.id,equipName:r.equip_name,equipNo:r.equip_no,sn:r.sn,calibrationHistory:r.calibration_history,purchaseYear:r.purchase_year,failureHistory:r.failure_history,memo:r.memo,holderName:r.holder_name||'',holderSince:r.holder_since||'',handoverHistory:r.handover_history||[],pendingHandoverId:r.pending_handover_id||null,pendingHolderName:r.pending_holder_name||null,disposed:!!r.disposed,disposedDate:r.disposed_date||'',disposeReason:r.dispose_reason||''};},
   payrollTo:function(p){return{id:p.id,ym:p.ym||'',salary:p.salary||0,insure:p.insure||0,severance:p.severance||0,memo:p.memo||''};},
@@ -4576,19 +4576,31 @@ function _renderEdiag(){
     const leader  = d?.leader?.name  || '';
     const members = d?.members || [];
     const memberPart = members.length ? members.map(m=>m.name).join(', ') : '';
+    const conf = d?.confirms || {};
+    const mark = n => conf[n] ? '✔' : '';
     const teamTitle2 = leader
-      ? '⭐' + leader + (memberPart ? ' / 👥' + memberPart : '')
+      ? '⭐' + leader + mark(leader) + (memberPart ? ' / 👥' + members.map(m=>m.name+mark(m.name)).join(', ') : '')
       : '';
     const teamHtml = leader
-      ? `<div title="${esc(teamTitle2)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+      ? `<div title="${esc(teamTitle2)} (✔=업무 확인 완료)" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
            ${esc(teamTitle2)}
          </div>`
       : `<span style="color:var(--ink3)">미배정</span>`;
-
-    const period = (d?.startDate||d?.endDate)
-      ? `${d.startDate||'?'} ~ ${d.endDate||'?'}`
+    // 본인 업무확인 체크박스: 진단팀(팀장/팀원)에 포함된 본인 화면에서만 표시
+    const me = (typeof _supaProfile!=='undefined' && _supaProfile && _supaProfile.name) || '';
+    const isMine = me && (leader===me || members.some(m=>m.name===me));
+    const myDone = isMine && !!conf[me];
+    const req = conf.__req || {};                       // 취소 승인요청 {이름: 요청일}
+    const myReq = isMine && !!req[me];
+    const isApprover = (typeof SupaAuth!=='undefined') && SupaAuth.getPermLevel('ediag')==='rw';
+    let confirmCell = isMine
+      ? `<label style="cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" ${myDone?'checked':''} onclick="Ediag.toggleConfirm('${c.id}',this);return false;" style="width:16px;height:16px;accent-color:#0e5e54"> ${myDone?'<span style="color:var(--green);font-size:12px">확인함<br><small style="color:var(--ink3)">'+esc(conf[me])+'</small>'+(myReq?'<br><small style="color:#e65100">취소 승인대기중</small>':'')+'</span>':'<span style="font-size:12px">확인</span>'}</label>`
       : '<span style="color:var(--ink3)">-</span>';
-
+    // 관리자(업무확인 메뉴 읽기+쓰기 권한자): 취소 승인요청 처리
+    const reqNames = Object.keys(req);
+    if(isApprover && reqNames.length){
+      confirmCell += reqNames.map(n=>`<div style="margin-top:4px;padding:4px 6px;background:#fff3e0;border-radius:6px;font-size:11.5px;white-space:nowrap">🔔 ${esc(n)} 취소요청<br><button class="btn sm" style="color:#2e7d32" onclick="Ediag.decideCancel('${c.id}','${esc(n)}',true)">승인</button> <button class="btn sm dgr" onclick="Ediag.decideCancel('${c.id}','${esc(n)}',false)">반려</button></div>`).join('');
+    }
     return `<tr>
       <td><b>${esc(c.no)}</b></td>
       <td style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.client)}">${esc(c.client)}</td>
@@ -4597,12 +4609,7 @@ function _renderEdiag(){
       <td class="num">${fmt.money(total)}</td>
       <td class="ctr">${period}</td>
       <td style="max-width:327px;overflow:hidden">${teamHtml}</td>
-      <td class="ctr" style="padding:4px 6px">
-        ${Ediag.fileCell(d)}
-      </td>
-      <td class="ctr">
-        <button class="btn sm" onclick="Ediag.uploadModal('${c.id}')">보고서등록</button>
-      </td>
+      <td class="ctr">${confirmCell}</td>
     </tr>`;
   }).join('');
 
@@ -4616,12 +4623,45 @@ function _renderEdiag(){
         <th class="num" style="width:100px">계약금액</th>
         <th class="ctr" style="width:218px">진단기간</th>
         <th style="width:327px">진단팀 구성</th>
-        <th class="ctr" style="width:90px">보고서</th>
+        <th class="ctr" style="width:110px">업무확인</th>
       </tr></thead><tbody>${rows}</tbody></table>
     </div></div>`;
 }
 
 const Ediag = {
+  /* 본인 업무확인 체크 (체크/해제 시 재확인 팝업) */
+  async toggleConfirm(contractId, el){
+    const c = contractById(contractId);
+    const d = ediagByContract(contractId);
+    const me = _supaProfile && _supaProfile.name;
+    if(!c || !d || !me) return;
+    if(!d.confirms) d.confirms = {};
+    const done = !!d.confirms[me];
+    const label = '['+c.no+'] '+(c.name||'')+(c.client?' · '+c.client:'');
+    if(!done){
+      if(!confirm(label+' 업무를 확인하셨습니까?\n\n확인을 누르면 취소 시 관리자의 승인이 필요합니다.')) return;
+      d.confirms[me] = todayStr();
+      try{ await State.saveAll(); toast('✅ 업무 확인이 기록되었습니다'); }catch(e){ toast('❌ 저장 실패: '+e.message); }
+    } else {
+      const req = d.confirms.__req || (d.confirms.__req = {});
+      if(req[me]){ toast('이미 취소 승인요청 중입니다. 관리자의 승인을 기다려주세요.'); return; }
+      if(!confirm('업무 확인 취소를 위해서는 관리자의 승인이 필요합니다. 승인요청을 진행 하시겠습니까?')) return;
+      req[me] = todayStr();
+      try{ await State.saveAll(); toast('🔔 취소 승인요청이 등록되었습니다'); }catch(e){ toast('❌ 저장 실패: '+e.message); }
+    }
+    _renderEdiag();
+  },
+  /* 관리자(업무확인 읽기+쓰기 권한): 취소 승인/반려 */
+  async decideCancel(contractId, name, approve){
+    if(SupaAuth.getPermLevel('ediag')!=='rw'){ toast('승인 권한이 없습니다'); return; }
+    const c = contractById(contractId), d = ediagByContract(contractId);
+    if(!c || !d || !d.confirms || !d.confirms.__req) return;
+    if(!confirm('['+c.no+'] '+name+'님의 업무 확인 취소 요청을 '+(approve?'승인':'반려')+'하시겠습니까?')) return;
+    delete d.confirms.__req[name];
+    if(approve) delete d.confirms[name];                // 승인: 확인 기록 삭제 → 본인이 다시 체크 가능
+    try{ await State.saveAll(); toast(approve?'✅ 취소가 승인되었습니다 (본인이 다시 확인할 수 있습니다)':'취소 요청이 반려되었습니다'); }catch(e){ toast('❌ 저장 실패: '+e.message); }
+    _renderEdiag();
+  },
   editTeam(contractId){
     const c = contractById(contractId);
     if(!c) return;
