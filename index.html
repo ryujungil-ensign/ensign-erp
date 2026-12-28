@@ -283,7 +283,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261228-7';
+const BUILD_ID = '20261228-8';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -4639,7 +4639,21 @@ function _renderEdiag(){
     let confirmCell = isMine
       ? `<label style="cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" ${myDone?'checked':''} onclick="Ediag.toggleConfirm('${c.id}',this);return false;" style="width:16px;height:16px;accent-color:#0e5e54"> ${myDone?'<span style="color:var(--green);font-size:12px">확인함<br><small style="color:var(--ink3)">'+esc(conf[me])+'</small>'+(myReq?'<br><small style="color:#e65100">취소 승인대기중</small>':'')+'</span>':'<span style="font-size:12px">확인</span>'}</label>`
       : '<span style="color:var(--ink3)">-</span>';
-    // 관리자(업무확인 메뉴 읽기+쓰기 권한자): 취소 승인요청 처리
+    // 진단참여평가: 본인을 제외한 같은 팀(팀장/팀원)을 평가 / 관리자는 결과 열람
+    const teamNames = [leader, ...members.map(m=>m.name)].filter(Boolean);
+    const targets = teamNames.filter(n=>n!==me);
+    const evalsAll = conf.__eval || {};
+    const doneCnt = isMine ? targets.filter(t=>(evalsAll[me]||{})[t]).length : 0;
+    let evalCell = '<span style="color:var(--ink3)">-</span>';
+    if(isMine){
+      evalCell = targets.length
+        ? `<button class="btn sm" style="${doneCnt===targets.length?'background:#e8f5e9;border-color:#a5d6a7;color:#2e7d32':'background:#fff3e0;border-color:#ffcc80;color:#e65100'}" onclick="Ediag.openEval('${c.id}')">📝 평가 ${doneCnt}/${targets.length}</button>`
+        : '<span style="color:var(--ink3);font-size:11.5px">평가할 팀원 없음</span>';
+    }
+    if(isApprover && Object.keys(evalsAll).length){
+      evalCell += `<div style="margin-top:4px"><button class="btn sm" onclick="Ediag.evalResult('${c.id}')">📊 결과</button></div>`;
+    }
+    // 관리자(업무일정등록 읽기+쓰기 권한자): 취소 승인요청 처리
     const reqNames = Object.keys(req);
     if(isApprover && reqNames.length){
       confirmCell += reqNames.map(n=>`<div style="margin-top:4px;padding:4px 6px;background:#fff3e0;border-radius:6px;font-size:11.5px;white-space:nowrap">🔔 ${esc(n)} 취소요청<br><button class="btn sm" style="color:#2e7d32" onclick="Ediag.decideCancel('${c.id}','${esc(n)}',true)">승인</button> <button class="btn sm dgr" onclick="Ediag.decideCancel('${c.id}','${esc(n)}',false)">반려</button></div>`).join('');
@@ -4657,6 +4671,7 @@ function _renderEdiag(){
       <td class="ctr">${period}</td>
       <td style="max-width:327px;overflow:hidden">${teamHtml}</td>
       <td class="ctr">${confirmCell}</td>
+      <td class="ctr">${evalCell}</td>
     </tr>`;
   }).join('');
 
@@ -4671,11 +4686,106 @@ function _renderEdiag(){
         <th class="ctr" style="width:218px">진단기간</th>
         <th style="width:327px">진단팀 구성</th>
         <th class="ctr" style="width:110px">업무확인</th>
+        <th class="ctr" style="width:130px">진단참여평가</th>
       </tr></thead><tbody>${rows}</tbody></table>
     </div></div>`;
 }
 
+/* 진단참여평가 항목 (대분류 > 중분류 > 소분류). 항목을 추가하려면 여기에만 넣으면 됩니다. */
+const EVAL_TREE = [
+  { n:'에너지진단(기계성능점검)', c:[
+      { n:'일반현황', c:[ {n:'에너지사용현황'}, {n:'에너지원단위현황'}, {n:'에너지사용평형도'}, {n:'주요에너지사용설비현황'} ] },
+      { n:'진단결과종합', c:[ {n:'종합의견'}, {n:'진단범위 및 적용기준'}, {n:'기대효과종합'}, {n:'개선방안요약'} ] },
+      { n:'개선안작성', c:[] }
+  ]},
+  { n:'행정업무', c:[] }
+];
+function _evalLeaves(nodes, path, out){
+  nodes.forEach(nd=>{
+    const p = path ? path+'>'+nd.n : nd.n;
+    if(nd.c && nd.c.length) _evalLeaves(nd.c, p, out); else out.push(p);
+  });
+  return out;
+}
+function _evalTreeHtml(nodes, path, uid, checked){
+  return '<ul style="list-style:none;margin:0;padding-left:'+(path?'18px':'0')+'">' + nodes.map((nd,i)=>{
+    const p = path ? path+'>'+nd.n : nd.n;
+    const kids = nd.c && nd.c.length;
+    const leaves = kids ? _evalLeaves(nd.c, p, []) : [p];
+    const all = leaves.every(l=>checked.includes(l)), some = leaves.some(l=>checked.includes(l));
+    return `<li style="margin:3px 0"><label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;${!path?'font-weight:700;font-size:13.5px;':''}${path&&kids?'font-weight:600;':''}">
+      <input type="checkbox" class="ev-chk" data-uid="${uid}" data-path="${esc(p)}" ${kids?'data-parent="1"':''} ${all?'checked':''} ${(!all&&some)?'data-some="1"':''} onchange="Ediag.evalToggle(this)" style="width:15px;height:15px;accent-color:#0e5e54"> ${esc(nd.n)}</label>${kids?_evalTreeHtml(nd.c,p,uid,checked):''}</li>`;
+  }).join('') + '</ul>';
+}
 const Ediag = {
+  /* 진단참여평가: 같은 팀 팀장/팀원(본인 제외)에 대해 참여한 업무 항목을 체크 */
+  openEval(contractId){
+    const c = contractById(contractId), d = ediagByContract(contractId), me = expMe();
+    if(!c || !d) return;
+    const leader = d.leader?.name || '';
+    const members = (d.members||[]);
+    const names = [leader, ...members.map(m=>m.name)].filter(Boolean);
+    if(!names.includes(me)){ toast('해당 진단팀 구성원만 평가할 수 있습니다'); return; }
+    const targets = names.filter(n=>n!==me);
+    const mine = ((d.confirms||{}).__eval||{})[me] || {};
+    const body = `<div style="font-size:12.5px;color:var(--ink2);margin-bottom:10px">[${esc(c.no)}] ${esc(c.name||'')} · 같은 팀원이 참여한 업무 항목을 체크하세요. (본인 제외 / 상위 항목을 체크하면 하위 항목이 모두 선택됩니다)</div>
+      <div style="max-height:60vh;overflow:auto">${targets.map((t,i)=>{
+        const checked = (mine[t]&&mine[t].items)||[];
+        const role = t===leader ? '⭐ 팀장' : '👥 팀원';
+        return `<details ${i===0?'open':''} style="border:1px solid var(--line);border-radius:8px;margin-bottom:8px;padding:8px 10px">
+          <summary style="cursor:pointer;font-weight:700">${role} ${esc(t)} ${mine[t]?'<span style="color:var(--green);font-size:12px">✔ 평가함 ('+esc(mine[t].date||'')+')</span>':'<span style="color:#e65100;font-size:12px">미평가</span>'}</summary>
+          <div style="margin-top:8px" data-target="${esc(t)}">${_evalTreeHtml(EVAL_TREE,'',i,checked)}</div></details>`;
+      }).join('')}</div>`;
+    window._evalCtx = {contractId, targets};
+    UI.openModal('진단참여평가', body, [
+      {label:'닫기', onClick:UI.closeModal},
+      {label:'평가 저장', cls:'pri', onClick:()=>Ediag.saveEval()}
+    ]);
+    setTimeout(()=>document.querySelectorAll('.ev-chk[data-some="1"]').forEach(x=>x.indeterminate=true),30);
+  },
+  evalToggle(el){
+    const li = el.closest('li');
+    if(el.dataset.parent){ li.querySelectorAll('input.ev-chk').forEach(x=>{ x.checked=el.checked; x.indeterminate=false; }); }
+    let cur = li.parentElement.closest('li');
+    while(cur){
+      const kids=[...cur.querySelectorAll(':scope > ul input.ev-chk:not([data-parent])')];
+      const deep=[...cur.querySelectorAll('input.ev-chk:not([data-parent])')];
+      const p=cur.querySelector(':scope > label input.ev-chk');
+      const all=deep.every(k=>k.checked), some=deep.some(k=>k.checked);
+      if(p){ p.checked=all; p.indeterminate=!all&&some; }
+      cur = cur.parentElement.closest('li');
+    }
+  },
+  async saveEval(){
+    const ctx = window._evalCtx; if(!ctx) return;
+    const d = ediagByContract(ctx.contractId), me = expMe(); if(!d||!me) return;
+    if(!confirm('진단참여평가를 저장하시겠습니까?')) return;
+    if(!d.confirms) d.confirms = {};
+    const ev = d.confirms.__eval || (d.confirms.__eval = {});
+    const mine = ev[me] || (ev[me] = {});
+    document.querySelectorAll('[data-target]').forEach(box=>{
+      const t = box.dataset.target;
+      const items = [...box.querySelectorAll('input.ev-chk:not([data-parent])')].filter(x=>x.checked).map(x=>x.dataset.path);
+      if(items.length) mine[t] = {items, date: todayStr()}; else delete mine[t];
+    });
+    if(!Object.keys(mine).length) delete ev[me];
+    try{ await State.saveAll(); toast('✅ 평가가 저장되었습니다'); }catch(e){ toast('❌ 저장 실패: '+e.message); }
+    UI.closeModal(); _renderEdiag();
+  },
+  /* 평가 결과 열람 (업무일정등록 읽기+쓰기 권한자) */
+  evalResult(contractId){
+    if(SupaAuth.getPermLevel('ediagmail')!=='rw'){ toast('열람 권한이 없습니다'); return; }
+    const c = contractById(contractId), d = ediagByContract(contractId);
+    const ev = (d?.confirms||{}).__eval || {};
+    const rows = [];
+    Object.keys(ev).forEach(a=>Object.keys(ev[a]).forEach(t=>{
+      const it = ev[a][t].items||[];
+      rows.push(`<tr><td>${esc(a)}</td><td>${esc(t)}</td><td class="ctr">${it.length}</td><td style="font-size:12px">${it.map(x=>esc(x.split('>').slice(-1)[0])).join(', ')}</td><td class="ctr">${esc(ev[a][t].date||'')}</td></tr>`);
+    }));
+    UI.openModal('진단참여평가 결과 — '+esc(c?.no||''),
+      `<div style="max-height:60vh;overflow:auto"><table class="grid"><thead><tr><th>평가자</th><th>피평가자</th><th class="ctr">항목수</th><th>체크 항목</th><th class="ctr">평가일</th></tr></thead><tbody>${rows.join('')||'<tr><td colspan="5"><div class="empty">평가 내역이 없습니다</div></td></tr>'}</tbody></table></div>`,
+      [{label:'닫기', onClick:UI.closeModal}]);
+  },
   /* 본인 업무확인 체크 (체크/해제 시 재확인 팝업) */
   async toggleConfirm(contractId, el){
     const c = contractById(contractId);
