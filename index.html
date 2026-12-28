@@ -265,7 +265,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261228-4';
+const BUILD_ID = '20261228-5';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -6316,8 +6316,13 @@ Views.expense = function(){
   _renderExpense();
 };
 
+/* 지출보고 권한: 관리자/부관리자는 전체, 그 외는 본인 내역만 보이고 승인 후에는 수정·삭제 불가 */
+function expIsAdmin(){ return _supaProfile?.role==='관리자'||_supaProfile?.role==='부관리자'; }
+function expMe(){ return (_supaProfile&&_supaProfile.name)||''; }
+function expCanModify(e){ return expIsAdmin() || (!!e && e.empName===expMe() && e.status!=='승인'); }
 function _expRows(){
   return (State.expense||[]).filter(e=>{
+    if(!expIsAdmin() && e.empName!==expMe()) return false;
     if(expFilter.year && e.date.slice(0,4)!==expFilter.year) return false;
     if(expFilter.dept && e.dept!==expFilter.dept) return false;
     if(expFilter.category && e.category!==expFilter.category) return false;
@@ -6381,7 +6386,9 @@ function _renderExpense(){
       <td class="ctr">${statusTag}</td>
       <td class="ctr">
         ${adminBtns}
-        <button class="btn sm dgr" onclick="Expense.del('${e.id}')">삭제</button>
+        ${expCanModify(e)
+          ? `<button class="btn sm dgr" onclick="Expense.del('${e.id}')">삭제</button>`
+          : `<span style="font-size:11.5px;color:var(--ink3)" title="승인된 지출은 관리자만 수정·삭제할 수 있습니다">🔒 승인완료</span>`}
       </td>
     </tr>`;
   }).join('');
@@ -6414,7 +6421,9 @@ function _renderExpense(){
 const Expense = {
   edit(id){
     const e = id ? (State.expense||[]).find(x=>x.id===id) : null;
-    const staff = (State.hr||[]).filter(h=>h.status==='재직'||!h.status).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    if(e && !expCanModify(e)){ toast('🔒 승인된 지출은 관리자만 수정할 수 있습니다'); return; }
+    let staff = (State.hr||[]).filter(h=>h.status==='재직'||!h.status).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    if(!expIsAdmin()) staff = staff.filter(h=>h.name===expMe());   // 일반 직원은 본인 명의로만 보고
     const today = todayStr();
 
     const body = `
@@ -6451,8 +6460,10 @@ const Expense = {
 
   async save(id){
     const g = i=>document.getElementById(i);
+    if(id){ const cur=(State.expense||[]).find(x=>x.id===id); if(cur && !expCanModify(cur)){ toast('🔒 승인된 지출은 관리자만 수정할 수 있습니다'); return; } }
     const date = g('ep-date').value;
     const empName = g('ep-emp').value;
+    if(!expIsAdmin() && empName!==expMe()){ toast('본인 명의로만 지출을 보고할 수 있습니다'); return; }
     const category = g('ep-cat').value;
     const amount = Number(g('ep-amount').value)||0;
     if(!date){ toast('날짜를 입력하세요'); return; }
@@ -6493,7 +6504,9 @@ const Expense = {
   },
   async del(id){
     const e = (State.expense||[]).find(x=>x.id===id);
-    if(!e||!confirm(`[${e.date}] ${e.empName} ${e.category} ${fmt.money(e.amount)}원 지출 내역을 삭제할까요?`)) return;
+    if(!e) return;
+    if(!expCanModify(e)){ toast('🔒 승인된 지출은 관리자만 삭제할 수 있습니다'); return; }
+    if(!confirm(`[${e.date}] ${e.empName} ${e.category} ${fmt.money(e.amount)}원 지출 내역을 삭제할까요?`)) return;
     State.expense = State.expense.filter(x=>x.id!==id);
     toast('삭제 중...');
     try{ await supa.from('expense').delete().eq('id',id); await State.saveAll(); toast('✅ 삭제되었습니다'); }
@@ -6503,6 +6516,7 @@ const Expense = {
   async approve(id){
     const e = (State.expense||[]).find(x=>x.id===id);
     if(!e) return;
+    if(!expIsAdmin()){ toast('승인 권한이 없습니다'); return; }
     if(!confirm(`[${e.empName}] ${e.category} ${fmt.money(e.amount)}원 지출을 승인하시겠습니까?`)) return;
     e.status='승인';
     try{ await State.saveAll(); toast('✅ 승인되었습니다'); _renderExpense(); }
@@ -6511,6 +6525,7 @@ const Expense = {
   async reject(id){
     const e = (State.expense||[]).find(x=>x.id===id);
     if(!e) return;
+    if(!expIsAdmin()){ toast('반려 권한이 없습니다'); return; }
     const reason = prompt('반려 사유를 입력하세요 (비고에 기록됩니다)');
     if(reason===null) return;
     e.status='반려'; if(reason) e.memo=(e.memo?e.memo+' / ':'')+`[반려: ${reason}]`;
@@ -6694,8 +6709,15 @@ const Expense = {
 
   // 일괄처리 (승인/반려/삭제)
   async bulkAction(action){
-    const ids=[...(document.querySelectorAll('.exp-row-chk'))].filter(c=>c.checked).map(c=>c.value);
+    let ids=[...(document.querySelectorAll('.exp-row-chk'))].filter(c=>c.checked).map(c=>c.value);
     if(!ids.length){ toast('선택된 항목이 없습니다'); return; }
+    if(action!=='삭제' && !expIsAdmin()){ toast('승인·반려 권한이 없습니다'); return; }
+    if(action==='삭제'){
+      const okIds=ids.filter(i=>expCanModify((State.expense||[]).find(x=>x.id===i)));
+      if(okIds.length<ids.length) toast('🔒 승인된 지출 '+(ids.length-okIds.length)+'건은 관리자만 삭제할 수 있어 제외했습니다');
+      ids=okIds;
+      if(!ids.length) return;
+    }
     const label = action==='삭제' ? '삭제' : action;
     if(!confirm(`선택한 ${ids.length}건을 ${label} 처리하시겠습니까?`)) return;
     if(!State.expense) return;
@@ -6776,6 +6798,7 @@ const Expense = {
 
   // 실제 저장 (50건 단위 분할)
   async _saveImportItems(items, skip){
+    if(!expIsAdmin()){ const n0=items.length; items=items.filter(i=>i.empName===expMe()); if(items.length<n0) toast('본인 명의가 아닌 '+(n0-items.length)+'건은 제외했습니다'); }
     if(!items.length){ toast('저장할 항목이 없습니다'+(skip?' · 건너뜀 '+skip+'건':'')); return; }
     toast('저장 중... ('+items.length+'건)');
     try{
