@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="ENsign ERP">
 <title>ENSIGN ERP — ㈜엔자인 운영관리시스템</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
 <style>
 :root{
@@ -282,7 +283,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261228-6';
+const BUILD_ID = '20261228-7';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -6574,7 +6575,59 @@ const Expense = {
     try{ await State.saveAll(); toast('❌ 반려 처리되었습니다'); _renderExpense(); }
     catch(err){ toast('❌ 실패: '+err.message); }
   },
-  template(){
+  /* 업로드 양식: 본부·사용구분(·직원명)을 [목록] 시트 기준 드롭다운(데이터 유효성)으로 제공 */
+  async template(){
+    if(typeof ExcelJS==='undefined'){ return Expense.templateLegacy(); }   // ExcelJS 로드 실패 시 기존 방식
+    try{
+      const depts = [...new Set((State.hr||[]).map(h=>h.dept||'').filter(Boolean))].sort();
+      const emps  = (State.hr||[]).filter(h=>h.status==='재직'||!h.status).map(h=>h.name).filter(Boolean).sort((a,b)=>a.localeCompare(b,'ko'));
+      const cats  = Object.keys(EXP_CATS);
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('지출입력');
+      const wl = wb.addWorksheet('목록');
+      const wg = wb.addWorksheet('작성안내');
+
+      // 목록 시트 (드롭다운 원본)
+      wl.columns=[{header:'직원명',width:14},{header:'본부',width:18},{header:'사용구분',width:14}];
+      const n=Math.max(emps.length,depts.length,cats.length,1);
+      for(let i=0;i<n;i++) wl.addRow([emps[i]||'',depts[i]||'',cats[i]||'']);
+      wl.getRow(1).eachCell(c=>{ c.font={bold:true,color:{argb:'FFFFFFFF'}}; c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF4472C4'}}; });
+
+      // 입력 시트
+      ws.columns=[{header:'날짜',width:14},{header:'직원명',width:14},{header:'본부',width:18},{header:'사용구분',width:14},{header:'금액(원)',width:14},{header:'비고',width:30}];
+      ws.getRow(1).eachCell(c=>{ c.font={bold:true}; c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFD700'}}; });
+      ws.addRow(['2026-03-15', emps[0]||'홍길동', depts[0]||'', cats[0]||'식대', 35000, '현장방문 식사']);
+      const rng=(col,len)=>`'목록'!$${col}$2:$${col}$${Math.max(len,1)+1}`;
+      const dv=(formula,title)=>({type:'list',allowBlank:true,formulae:[formula],showErrorMessage:true,errorStyle:'stop',errorTitle:title,error:'목록에서 선택해 주세요.'});
+      // 2~1000행: 열마다 범위 하나로 지정
+      ws.dataValidations.add('B2:B1000', dv(rng('A',emps.length),'직원명'));
+      ws.dataValidations.add('C2:C1000', dv(rng('B',depts.length),'본부'));
+      ws.dataValidations.add('D2:D1000', dv(rng('C',cats.length),'사용구분'));
+      ws.views=[{state:'frozen',ySplit:1}];
+
+      // 작성안내
+      [['엔자인 ERP 지출보고 일괄등록 양식 작성안내'],[''],
+       ['열','입력 방법'],
+       ['날짜','YYYY-MM-DD 형식. 예: 2026-03-15'],
+       ['직원명','셀을 클릭하면 나오는 ▼ 목록에서 선택 (인사관리 재직자)'],
+       ['본부','셀을 클릭하면 나오는 ▼ 목록에서 선택 (인사관리 등록 본부)'],
+       ['사용구분','셀을 클릭하면 나오는 ▼ 목록에서 선택: '+cats.join(' / ')],
+       ['금액(원)','숫자만 입력. 예: 50000'],
+       ['비고','자유 입력'],[''],
+       ['※ 업로드 시 상태는 자동으로 "대기"로 등록되며 관리자가 승인/반려합니다.'],
+       ['※ 목록은 [목록] 시트 기준이며, 2행(예시)을 지우고 사용하셔도 됩니다.']
+      ].forEach(row=>wg.addRow(row));
+      wg.getColumn(1).width=18; wg.getColumn(2).width=70;
+      wg.getRow(1).font={bold:true,size:13}; wg.getRow(3).font={bold:true};
+
+      const buf=await wb.xlsx.writeBuffer();
+      const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='엔자인_지출보고등록양식.xlsx';
+      document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+      toast('양식을 내려받았습니다 (본부·사용구분은 ▼ 목록으로 선택)');
+    }catch(e){ console.error(e); toast('양식 생성 오류, 기본 양식으로 대체합니다'); Expense.templateLegacy(); }
+  },
+  templateLegacy(){
     // 인사관리에서 본부 목록 추출
     const depts = [...new Set((State.hr||[]).map(h=>h.dept||'').filter(Boolean))].sort();
     const empList = (State.hr||[]).filter(h=>h.status==='재직'||!h.status).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
