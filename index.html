@@ -39,6 +39,22 @@ input,select,textarea{font-family:inherit;font-size:13px;color:var(--ink)}
 #sidebar .logo .nm b{color:#5fc7b4}
 #sidebar .logo .sub{font-size:11px;color:#7d918c;margin-top:3px}
 #nav{flex:1;padding:10px 8px;overflow-y:auto}
+#sync-wrap{position:sticky;bottom:0;padding:14px 0 8px;display:flex;justify-content:center;background:linear-gradient(to top,#15211f 70%,rgba(21,33,31,0))}
+#sync-btn{width:84px;height:84px;border-radius:50%;border:0;cursor:pointer;color:#fff;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.1;position:relative;transition:transform .12s}
+#sync-btn .s-main{font-size:17px;letter-spacing:1.5px}
+#sync-btn .s-sub{font-size:10px;font-weight:600;opacity:.92}
+#sync-btn:hover{transform:scale(1.07)}
+#sync-btn:active{transform:scale(.94)}
+/* 접속 직후: 눌러야 할 것처럼 강하게 맥박(펄스) */
+#sync-btn.pending{background:radial-gradient(circle at 30% 30%,#ff8a50,#e53935);animation:syncPulse 1.1s ease-in-out infinite,syncShake 3.2s ease-in-out infinite}
+@keyframes syncPulse{0%{box-shadow:0 0 0 0 rgba(255,87,34,.85),0 0 14px 2px rgba(255,138,80,.7)}70%{box-shadow:0 0 0 18px rgba(255,87,34,0),0 0 22px 6px rgba(255,138,80,.35)}100%{box-shadow:0 0 0 0 rgba(255,87,34,0),0 0 14px 2px rgba(255,138,80,.7)}}
+@keyframes syncShake{0%,86%,100%{transform:rotate(0)}89%{transform:rotate(-9deg)}92%{transform:rotate(9deg)}95%{transform:rotate(-6deg)}98%{transform:rotate(5deg)}}
+/* 동기화 중 */
+#sync-btn.busy{background:#546e7a;animation:syncSpin 1s linear infinite;pointer-events:none}
+@keyframes syncSpin{to{transform:rotate(360deg)}}
+/* 실행 후: 부드럽게 흐르는 그라데이션 */
+#sync-btn.done{background:linear-gradient(120deg,#00bfa5,#29b6f6,#7e57c2,#00bfa5);background-size:300% 300%;animation:syncFlow 5s ease-in-out infinite;box-shadow:0 0 16px rgba(41,182,246,.45)}
+@keyframes syncFlow{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 #nav .grp{font-size:10px;color:#5e716c;padding:12px 12px 5px;letter-spacing:1.2px;font-weight:700}
 #nav a{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:8px;color:#b6c4c0;text-decoration:none;font-size:13.5px;font-weight:500;margin-bottom:2px}
 #nav a:hover{background:#1e2e2b;color:#fff}
@@ -233,6 +249,7 @@ table.dz td.num-ro{padding:6px 9px;text-align:right;font-variant-numeric:tabular
     <a href="#savings" data-v="savings" style="padding-left:24px"><span class="ic">💰</span>예적금관리</a>
     <div class="grp">시스템</div>
     <a href="#settings" data-v="settings"><span class="ic">⚙</span>설정 / 백업</a>
+    <div id="sync-wrap"><button id="sync-btn" class="pending" onclick="SyncBtn.run()" title="최신 데이터로 동기화"><span class="s-main">SYNC</span><span class="s-sub" id="sync-sub">눌러주세요</span></button></div>
   </nav>
   <div id="supa-user" style="padding:8px 14px;border-top:1px solid #243430;font-size:12px"></div>
   <div class="foot">v3.0 · Supabase</div>
@@ -265,7 +282,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261228-5';
+const BUILD_ID = '20261228-6';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -294,6 +311,29 @@ const VersionCheck = {
     b.style.cssText='position:fixed;top:0;left:0;right:0;background:#e65100;color:#fff;padding:10px 16px;text-align:center;font-size:13px;font-weight:600;z-index:99999;box-shadow:0 2px 8px rgba(0,0,0,.25)';
     b.innerHTML='🔔 새 버전이 배포되었습니다. 작업 중인 내용을 저장한 뒤 <button style="margin-left:8px;padding:4px 12px;border:0;border-radius:6px;background:#fff;color:#e65100;font-weight:700;cursor:pointer" onclick="location.replace(location.pathname+\'?v=\'+Date.now())">지금 새로고침</button>';
     document.body.appendChild(b);
+  }
+};
+const SyncBtn = {
+  _busy:false,
+  async run(){
+    if(SyncBtn._busy) return;
+    if(typeof State!=='undefined' && State._isSaving){ toast('저장 중입니다. 잠시 후 다시 눌러주세요'); return; }
+    SyncBtn._busy=true;
+    const b=document.getElementById('sync-btn'), sub=document.getElementById('sync-sub');
+    if(b){ b.className='busy'; if(sub) sub.textContent='동기화 중'; }
+    try{
+      await supaLoadAll();
+      if(typeof SupaAuth!=='undefined' && SupaAuth.applyMenus) SupaAuth.applyMenus();
+      route();
+      try{ VersionCheck.check(false); }catch(e){}
+      const t=new Date(); const hm=String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
+      if(b){ b.className='done'; if(sub) sub.textContent=hm+' 완료'; }
+      toast('✅ 최신 데이터로 동기화되었습니다');
+    }catch(e){
+      if(b){ b.className='pending'; if(sub) sub.textContent='다시 시도'; }
+      toast('❌ 동기화 실패: '+(e&&e.message||e));
+    }
+    SyncBtn._busy=false;
   }
 };
 window.addEventListener('hashchange', ()=>document.body.classList.remove('side-open'));
@@ -3326,6 +3366,7 @@ const SupaAuth = {
     SupaAuth.applyMenus(); // State.auth.roles 로드 완료 후 메뉴 재적용
     startRealtime();route();
     SupaAuth.renderHandoverAlerts(true); // 데이터 로드 완료 후 인수확인 팝업 표시 (로그인 시 1회)
+    setTimeout(()=>toast('🔄 왼쪽 아래 SYNC 버튼을 눌러 최신 데이터로 동기화하세요'),1200);
   },
   async onLoginWithProfile(localUser){
     _supaUser={id:localUser.userId,email:localUser.email||''};
@@ -3338,6 +3379,7 @@ const SupaAuth = {
     startRealtime();
     route();
     SupaAuth.renderHandoverAlerts(true); // 데이터 로드 완료 후 인수확인 팝업 표시 (로그인 시 1회)
+    setTimeout(()=>toast('🔄 왼쪽 아래 SYNC 버튼을 눌러 최신 데이터로 동기화하세요'),1200);
   },
   applyMenus(){
     const role = _supaProfile?.role||'일반직원';
