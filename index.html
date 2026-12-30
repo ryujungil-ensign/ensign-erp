@@ -283,7 +283,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261230-5';
+const BUILD_ID = '20261230-6';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -4671,7 +4671,7 @@ function _renderEdiag(){
     let confirmCell = isMine
       ? `<label style="cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" ${myDone?'checked':''} onclick="Ediag.toggleConfirm('${c.id}',this);return false;" style="width:16px;height:16px;accent-color:#0e5e54"> ${myDone?'<span style="color:var(--green);font-size:12px">확인함<br><small style="color:var(--ink3)">'+esc(conf[me])+'</small>'+(myReq?'<br><small style="color:#e65100">취소 승인대기중</small>':'')+'</span>':'<span style="font-size:12px">확인</span>'}</label>`
       : '<span style="color:var(--ink3)">-</span>';
-    // 진단참여평가: 본인을 제외한 같은 팀(팀장/팀원)을 평가 / 관리자는 결과 열람
+    // 업무능력/기여 평가: 본인을 제외한 같은 팀(팀장/팀원)을 평가 / 관리자는 결과 열람
     const teamNames = [leader, ...members.map(m=>m.name)].filter(Boolean);
     const targets = teamNames.filter(n=>n!==me);
     const evalsAll = conf.__eval || {};
@@ -4718,7 +4718,7 @@ function _renderEdiag(){
         <th class="ctr" style="width:218px">진단기간</th>
         <th style="width:327px">진단팀 구성</th>
         <th class="ctr" style="width:110px">업무확인</th>
-        <th class="ctr" style="width:130px">진단참여평가</th>
+        <th class="ctr" style="width:130px">업무능력/기여 평가</th>
       </tr></thead><tbody>${rows}</tbody></table>
     </div></div>`;
 }
@@ -4750,7 +4750,7 @@ function _evalTreeHtml(nodes, path, uid, checked){
   }).join('') + '</ul>';
 }
 const Ediag = {
-  /* 진단참여평가: 같은 팀 팀장/팀원(본인 제외)에 대해 참여한 업무 항목을 체크 */
+  /* 업무능력/기여 평가: 같은 팀 팀장/팀원(본인 제외)에 대해 참여한 업무 항목을 체크 */
   openEval(contractId){
     const c = contractById(contractId), d = ediagByContract(contractId), me = expMe();
     if(!c || !d) return;
@@ -4760,16 +4760,19 @@ const Ediag = {
     if(!names.includes(me)){ toast('해당 진단팀 구성원만 평가할 수 있습니다'); return; }
     const targets = names.filter(n=>n!==me);
     const mine = ((d.confirms||{}).__eval||{})[me] || {};
-    const body = `<div style="font-size:12.5px;color:var(--ink2);margin-bottom:10px">[${esc(c.no)}] ${esc(c.name||'')} · 같은 팀원이 참여한 업무 항목을 체크하세요. (본인 제외 / 상위 항목을 체크하면 하위 항목이 모두 선택됩니다)</div>
-      <div style="max-height:60vh;overflow:auto">${targets.map((t,i)=>{
-        const checked = (mine[t]&&mine[t].items)||[];
-        const role = t===leader ? '⭐ 팀장' : '👥 팀원';
-        return `<details ${i===0?'open':''} style="border:1px solid var(--line);border-radius:8px;margin-bottom:8px;padding:8px 10px">
-          <summary style="cursor:pointer;font-weight:700">${role} ${esc(t)} ${mine[t]?'<span style="color:var(--green);font-size:12px">✔ 평가함 ('+esc(mine[t].date||'')+')</span>':'<span style="color:#e65100;font-size:12px">미평가</span>'}</summary>
-          <div style="margin-top:8px" data-target="${esc(t)}">${_evalTreeHtml(EVAL_TREE,'',i,checked)}</div></details>`;
-      }).join('')}</div>`;
+    const leaves = _evalLeaves(EVAL_TREE,'',[]);
+    const head = leaves.map(p=>{ const a=p.split('>'); const lab=a[a.length-1]; const grp=a.slice(0,-1).join(' › ');
+      return `<th class="ctr" style="min-width:84px;font-size:12px;vertical-align:bottom;white-space:normal">${grp?'<div style="font-size:10.5px;color:var(--ink3);font-weight:400">'+esc(grp)+'</div>':''}<div>${esc(lab)}</div></th>`; }).join('');
+    const trs = targets.map(t=>{
+      const checked = (mine[t]&&mine[t].items)||[];
+      const role = t===leader ? '⭐ 팀장' : '👥 팀원';
+      return `<tr data-target="${esc(t)}"><td style="white-space:nowrap;font-weight:700">${role} ${esc(t)}<div style="font-size:11px;font-weight:400">${mine[t]?'<span style="color:var(--green)">✔ 평가함 ('+esc(mine[t].date||'')+')</span>':'<span style="color:#e65100">미평가</span>'}</div></td>`
+        + leaves.map(p=>`<td class="ctr"><input type="checkbox" class="ev-chk" data-path="${esc(p)}" ${checked.includes(p)?'checked':''} style="width:17px;height:17px;accent-color:#0e5e54"></td>`).join('') + '</tr>';
+    }).join('');
+    const body = `<div style="font-size:12.5px;color:var(--ink2);margin-bottom:10px">[${esc(c.no)}] ${esc(c.name||'')} · 같은 팀원의 업무능력/기여 항목에 체크하세요. (본인 제외)</div>
+      <div style="max-height:60vh;overflow:auto"><table class="grid"><thead><tr><th>평가대상</th>${head}</tr></thead><tbody>${trs}</tbody></table></div>`;
     window._evalCtx = {contractId, targets};
-    UI.openModal('진단참여평가', body, [
+    UI.openModal('업무능력/기여 평가', body, [
       {label:'닫기', onClick:UI.closeModal},
       {label:'평가 저장', cls:'pri', onClick:()=>Ediag.saveEval()}
     ]);
@@ -4791,7 +4794,7 @@ const Ediag = {
   async saveEval(){
     const ctx = window._evalCtx; if(!ctx) return;
     const d = ediagByContract(ctx.contractId), me = expMe(); if(!d||!me) return;
-    if(!confirm('진단참여평가를 저장하시겠습니까?')) return;
+    if(!confirm('업무능력/기여 평가를 저장하시겠습니까?')) return;
     if(!d.confirms) d.confirms = {};
     const ev = d.confirms.__eval || (d.confirms.__eval = {});
     const mine = ev[me] || (ev[me] = {});
@@ -4814,7 +4817,7 @@ const Ediag = {
       const it = ev[a][t].items||[];
       rows.push(`<tr><td>${esc(a)}</td><td>${esc(t)}</td><td class="ctr">${it.length}</td><td style="font-size:12px">${it.map(x=>esc(x.split('>').slice(-1)[0])).join(', ')}</td><td class="ctr">${esc(ev[a][t].date||'')}</td></tr>`);
     }));
-    UI.openModal('진단참여평가 결과 — '+esc(c?.no||''),
+    UI.openModal('업무능력/기여 평가 결과 — '+esc(c?.no||''),
       `<div style="max-height:60vh;overflow:auto"><table class="grid"><thead><tr><th>평가자</th><th>피평가자</th><th class="ctr">항목수</th><th>체크 항목</th><th class="ctr">평가일</th></tr></thead><tbody>${rows.join('')||'<tr><td colspan="5"><div class="empty">평가 내역이 없습니다</div></td></tr>'}</tbody></table></div>`,
       [{label:'닫기', onClick:UI.closeModal}]);
   },
