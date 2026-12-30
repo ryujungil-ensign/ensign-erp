@@ -283,7 +283,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261230-6';
+const BUILD_ID = '20261230-8';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -4056,6 +4056,7 @@ Views.hr = function(){
       </select>
       <span class="sp"></span>
       <span id="hr-summary" style="font-size:12.5px;color:var(--ink2)"></span>
+      <button class="btn" onclick="EvalCfg.open()" ${EvalCfg.canEdit()?'':'hidden'} style="background:#fff8e1;border-color:#ffe082;color:#8a5a00">📝 평가항목 관리</button>
       <button class="btn" onclick="HR.template()">업로드 양식</button>
       <label class="btn">엑셀 일괄등록<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="HR.importXlsx(this)"></label>
       <button class="btn" onclick="HR.exportXlsx()">엑셀 내보내기</button>
@@ -4724,7 +4725,7 @@ function _renderEdiag(){
 }
 
 /* 진단참여평가 항목 (대분류 > 중분류 > 소분류). 항목을 추가하려면 여기에만 넣으면 됩니다. */
-const EVAL_TREE = [
+let EVAL_TREE = [
   { n:'에너지진단(기계성능점검)', c:[
       { n:'일반현황', c:[ {n:'에너지사용현황'}, {n:'에너지원단위현황'}, {n:'에너지사용평형도'}, {n:'주요에너지사용설비현황'} ] },
       { n:'진단결과종합', c:[ {n:'종합의견'}, {n:'진단범위 및 적용기준'}, {n:'기대효과종합'}, {n:'개선방안요약'} ] },
@@ -4732,6 +4733,68 @@ const EVAL_TREE = [
   ]},
   { n:'행정업무', c:[] }
 ];
+function _evalDefaults(nodes){ nodes.forEach(n=>{ if(n.c&&n.c.length) _evalDefaults(n.c); else if(n.s===undefined) n.s=10; }); return nodes; }
+_evalDefaults(EVAL_TREE);
+function _evalScoreMap(){ const m={}; (function w(ns,p){ ns.forEach(n=>{ const q=p?p+'>'+n.n:n.n; if(n.c&&n.c.length) w(n.c,q); else m[q]=Number(n.s)||0; }); })(EVAL_TREE,''); return m; }
+const EvalCfg = {
+  _loaded:false, _draft:null,
+  async ensure(){
+    if(EvalCfg._loaded) return;
+    try{
+      const {data}=await supa.from('auth_settings').select('*').eq('id',3).maybeSingle();
+      const t=data&&data.users&&data.users.evalTree;
+      if(Array.isArray(t)&&t.length) EVAL_TREE=_evalDefaults(t);
+      EvalCfg._loaded=true;
+    }catch(e){ /* 기본 항목 사용 */ }
+  },
+  canEdit(){ const ro=_supaProfile&&_supaProfile.role; return ro==='관리자'||ro==='부관리자'; },
+  _get(ip){ let ns=EvalCfg._draft, n=null; (ip===''?[]:ip.split('.').map(Number)).forEach(i=>{ n=ns[i]; ns=n.c=(n.c||[]); }); return ip===''?{c:EvalCfg._draft}:n; },
+  _rows(nodes, pre, depth){
+    return nodes.map((n,i)=>{
+      const ip=pre===''?String(i):pre+'.'+i, kids=n.c&&n.c.length;
+      return `<div style="display:flex;gap:6px;align-items:center;margin:4px 0;padding-left:${depth*20}px">
+        <input class="evc-n" data-ip="${ip}" value="${esc(n.n)}" placeholder="항목명" style="flex:1;min-width:120px;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:13px;${depth===0?'font-weight:700':''}">
+        ${kids?'<span style="width:84px;font-size:11px;color:var(--ink3);text-align:center">(하위합산)</span>':`<input class="evc-s" data-ip="${ip}" type="number" min="0" step="1" value="${Number(n.s)||0}" style="width:60px;border:1px solid var(--line);border-radius:6px;padding:5px;font-size:13px;text-align:right"><span style="font-size:12px">점</span>`}
+        ${depth<2?`<button class="btn sm" onclick="EvalCfg.add('${ip}')" title="하위 항목 추가">＋하위</button>`:''}
+        <button class="btn sm" style="color:#c62828" onclick="EvalCfg.del('${ip}')" title="삭제">✕</button></div>`
+        + (kids?EvalCfg._rows(n.c,ip,depth+1):'');
+    }).join('');
+  },
+  _sync(){
+    document.querySelectorAll('.evc-n').forEach(x=>{ EvalCfg._get(x.dataset.ip).n=x.value; });
+    document.querySelectorAll('.evc-s').forEach(x=>{ EvalCfg._get(x.dataset.ip).s=Number(x.value)||0; });
+  },
+  _paint(){ document.getElementById('evc-body').innerHTML=EvalCfg._rows(EvalCfg._draft,'',0)||'<div class="empty">항목이 없습니다</div>'; EvalCfg._total(); },
+  _total(){ const t=document.getElementById('evc-total'); if(!t) return; let sum=0; (function w(ns){ ns.forEach(n=>{ if(n.c&&n.c.length) w(n.c); else sum+=Number(n.s)||0; }); })(EvalCfg._draft); t.textContent=sum; },
+  add(ip){ EvalCfg._sync(); if(ip===''){ EvalCfg._draft.push({n:'새 항목',c:[],s:0}); } else { const n=EvalCfg._get(ip); n.c=n.c||[]; n.c.push({n:'새 항목',c:[],s:0}); } EvalCfg._paint(); },
+  del(ip){ EvalCfg._sync(); const a=ip.split('.').map(Number), last=a.pop(); const par=a.length?EvalCfg._get(a.join('.')).c:EvalCfg._draft; const nm=par[last].n; if(!confirm('「'+nm+'」 항목을 삭제하시겠습니까? (하위 항목 포함)')) return; par.splice(last,1); EvalCfg._paint(); },
+  async open(){
+    if(!EvalCfg.canEdit()){ toast('관리자·부관리자만 평가항목을 관리할 수 있습니다'); return; }
+    await EvalCfg.ensure();
+    EvalCfg._draft=JSON.parse(JSON.stringify(EVAL_TREE));
+    UI.openModal('업무능력/기여 평가항목 관리',
+      `<div style="font-size:12.5px;color:var(--ink2);margin-bottom:8px">항목을 추가·삭제하고, 최하위 항목마다 배점(점수)을 입력하세요. 직원이 체크한 항목의 배점이 합산됩니다.</div>
+       <div style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px"><div id="evc-body"></div></div>
+       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><button class="btn sm" onclick="EvalCfg.add('')">＋ 대분류 추가</button><b>배점 총합계: <span id="evc-total">0</span>점</b></div>`,
+      [{label:'닫기',onClick:UI.closeModal},{label:'저장',cls:'pri',onClick:()=>EvalCfg.save()}]);
+    EvalCfg._paint();
+    document.getElementById('evc-body').addEventListener('input',()=>{ EvalCfg._sync(); EvalCfg._total(); });
+  },
+  async save(){
+    EvalCfg._sync();
+    let bad='';
+    (function w(ns,p){ const seen={}; ns.forEach(n=>{ n.n=(n.n||'').trim(); if(!n.n) bad='항목명이 비어 있습니다'; if(n.n.includes('>')) bad='항목명에 ">" 문자는 사용할 수 없습니다'; if(seen[n.n]) bad='같은 단계에 중복된 항목명이 있습니다: '+n.n; seen[n.n]=1; if(n.c&&n.c.length) w(n.c); }); })(EvalCfg._draft);
+    if(bad){ toast('⚠ '+bad); return; }
+    if(!confirm('평가항목을 저장하시겠습니까?')) return;
+    const clean=ns=>ns.map(n=>(n.c&&n.c.length)?{n:n.n,c:clean(n.c)}:{n:n.n,c:[],s:Number(n.s)||0});
+    const tree=clean(EvalCfg._draft);
+    try{
+      const {error}=await supa.from('auth_settings').upsert({id:3,roles:{},users:{evalTree:tree}});
+      if(error) throw error;
+      EVAL_TREE=tree; EvalCfg._loaded=true; UI.closeModal(); toast('✅ 평가항목이 저장되었습니다');
+    }catch(e){ toast('❌ 저장 실패: '+e.message); }
+  }
+};
 function _evalLeaves(nodes, path, out){
   nodes.forEach(nd=>{
     const p = path ? path+'>'+nd.n : nd.n;
@@ -4751,7 +4814,8 @@ function _evalTreeHtml(nodes, path, uid, checked){
 }
 const Ediag = {
   /* 업무능력/기여 평가: 같은 팀 팀장/팀원(본인 제외)에 대해 참여한 업무 항목을 체크 */
-  openEval(contractId){
+  async openEval(contractId){
+    await EvalCfg.ensure();
     const c = contractById(contractId), d = ediagByContract(contractId), me = expMe();
     if(!c || !d) return;
     const leader = d.leader?.name || '';
@@ -4760,23 +4824,32 @@ const Ediag = {
     if(!names.includes(me)){ toast('해당 진단팀 구성원만 평가할 수 있습니다'); return; }
     const targets = names.filter(n=>n!==me);
     const mine = ((d.confirms||{}).__eval||{})[me] || {};
-    const leaves = _evalLeaves(EVAL_TREE,'',[]);
+    const leaves = _evalLeaves(EVAL_TREE,'',[]), sm=_evalScoreMap();
     const head = leaves.map(p=>{ const a=p.split('>'); const lab=a[a.length-1]; const grp=a.slice(0,-1).join(' › ');
-      return `<th class="ctr" style="min-width:84px;font-size:12px;vertical-align:bottom;white-space:normal">${grp?'<div style="font-size:10.5px;color:var(--ink3);font-weight:400">'+esc(grp)+'</div>':''}<div>${esc(lab)}</div></th>`; }).join('');
+      return `<th class="ctr" style="min-width:84px;font-size:12px;vertical-align:bottom;white-space:normal">${grp?'<div style="font-size:10.5px;color:var(--ink3);font-weight:400">'+esc(grp)+'</div>':''}<div>${esc(lab)}</div><div style="font-size:11px;color:#0e5e54">(${sm[p]||0}점)</div></th>`; }).join('');
     const trs = targets.map(t=>{
       const checked = (mine[t]&&mine[t].items)||[];
       const role = t===leader ? '⭐ 팀장' : '👥 팀원';
       return `<tr data-target="${esc(t)}"><td style="white-space:nowrap;font-weight:700">${role} ${esc(t)}<div style="font-size:11px;font-weight:400">${mine[t]?'<span style="color:var(--green)">✔ 평가함 ('+esc(mine[t].date||'')+')</span>':'<span style="color:#e65100">미평가</span>'}</div></td>`
-        + leaves.map(p=>`<td class="ctr"><input type="checkbox" class="ev-chk" data-path="${esc(p)}" ${checked.includes(p)?'checked':''} style="width:17px;height:17px;accent-color:#0e5e54"></td>`).join('') + '</tr>';
+        + leaves.map(p=>`<td class="ctr"><input type="checkbox" class="ev-chk" data-path="${esc(p)}" data-s="${sm[p]||0}" onchange="Ediag.evalSum()" ${checked.includes(p)?'checked':''} style="width:17px;height:17px;accent-color:#0e5e54"></td>`).join('') + '<td class="ctr ev-rowsum" style="font-weight:800;color:#0e5e54">0</td></tr>';
     }).join('');
     const body = `<div style="font-size:12.5px;color:var(--ink2);margin-bottom:10px">[${esc(c.no)}] ${esc(c.name||'')} · 같은 팀원의 업무능력/기여 항목에 체크하세요. (본인 제외)</div>
-      <div style="max-height:60vh;overflow:auto"><table class="grid"><thead><tr><th>평가대상</th>${head}</tr></thead><tbody>${trs}</tbody></table></div>`;
+      <div style="max-height:60vh;overflow:auto"><table class="grid"><thead><tr><th>평가대상</th>${head}<th class="ctr">점수</th></tr></thead><tbody>${trs}</tbody></table></div>
+      <div style="margin-top:10px;text-align:right;font-size:14px">총합계: <b id="ev-total" style="color:#0e5e54;font-size:17px">0</b>점 <span style="color:var(--ink3);font-size:12px">(배점 만점 ${Object.values(sm).reduce((a,b)=>a+b,0)}점 × ${targets.length}명)</span></div>`;
     window._evalCtx = {contractId, targets};
     UI.openModal('업무능력/기여 평가', body, [
       {label:'닫기', onClick:UI.closeModal},
       {label:'평가 저장', cls:'pri', onClick:()=>Ediag.saveEval()}
     ]);
-    setTimeout(()=>document.querySelectorAll('.ev-chk[data-some="1"]').forEach(x=>x.indeterminate=true),30);
+    Ediag.evalSum();
+  },
+  evalSum(){
+    let tot=0;
+    document.querySelectorAll('tr[data-target]').forEach(tr=>{
+      let sub=0; tr.querySelectorAll('input.ev-chk:checked').forEach(x=>sub+=Number(x.dataset.s)||0);
+      const c=tr.querySelector('.ev-rowsum'); if(c) c.textContent=sub; tot+=sub;
+    });
+    const t=document.getElementById('ev-total'); if(t) t.textContent=tot;
   },
   evalToggle(el){
     const li = el.closest('li');
@@ -4801,24 +4874,25 @@ const Ediag = {
     document.querySelectorAll('[data-target]').forEach(box=>{
       const t = box.dataset.target;
       const items = [...box.querySelectorAll('input.ev-chk:not([data-parent])')].filter(x=>x.checked).map(x=>x.dataset.path);
-      if(items.length) mine[t] = {items, date: todayStr()}; else delete mine[t];
+      const _sm=_evalScoreMap(); if(items.length) mine[t] = {items, date: todayStr(), score: items.reduce((a,p)=>a+(_sm[p]||0),0)}; else delete mine[t];
     });
     if(!Object.keys(mine).length) delete ev[me];
     try{ await State.saveAll(); toast('✅ 평가가 저장되었습니다'); }catch(e){ toast('❌ 저장 실패: '+e.message); }
     UI.closeModal(); _renderEdiag();
   },
   /* 평가 결과 열람 (업무일정등록 읽기+쓰기 권한자) */
-  evalResult(contractId){
+  async evalResult(contractId){
+    await EvalCfg.ensure();
     if(SupaAuth.getPermLevel('ediagmail')!=='rw'){ toast('열람 권한이 없습니다'); return; }
     const c = contractById(contractId), d = ediagByContract(contractId);
     const ev = (d?.confirms||{}).__eval || {};
     const rows = [];
     Object.keys(ev).forEach(a=>Object.keys(ev[a]).forEach(t=>{
       const it = ev[a][t].items||[];
-      rows.push(`<tr><td>${esc(a)}</td><td>${esc(t)}</td><td class="ctr">${it.length}</td><td style="font-size:12px">${it.map(x=>esc(x.split('>').slice(-1)[0])).join(', ')}</td><td class="ctr">${esc(ev[a][t].date||'')}</td></tr>`);
+      rows.push(`<tr><td>${esc(a)}</td><td>${esc(t)}</td><td class="ctr">${it.length}</td><td class="ctr" style="font-weight:700">${ev[a][t].score!==undefined?ev[a][t].score:it.reduce((x,p)=>x+(_evalScoreMap()[p]||0),0)}</td><td style="font-size:12px">${it.map(x=>esc(x.split('>').slice(-1)[0])).join(', ')}</td><td class="ctr">${esc(ev[a][t].date||'')}</td></tr>`);
     }));
     UI.openModal('업무능력/기여 평가 결과 — '+esc(c?.no||''),
-      `<div style="max-height:60vh;overflow:auto"><table class="grid"><thead><tr><th>평가자</th><th>피평가자</th><th class="ctr">항목수</th><th>체크 항목</th><th class="ctr">평가일</th></tr></thead><tbody>${rows.join('')||'<tr><td colspan="5"><div class="empty">평가 내역이 없습니다</div></td></tr>'}</tbody></table></div>`,
+      `<div style="max-height:60vh;overflow:auto"><table class="grid"><thead><tr><th>평가자</th><th>피평가자</th><th class="ctr">항목수</th><th class="ctr">점수</th><th>체크 항목</th><th class="ctr">평가일</th></tr></thead><tbody>${rows.join('')||'<tr><td colspan="6"><div class="empty">평가 내역이 없습니다</div></td></tr>'}</tbody></table></div>`,
       [{label:'닫기', onClick:UI.closeModal}]);
   },
   /* 본인 업무확인 체크 (체크/해제 시 재확인 팝업) */
