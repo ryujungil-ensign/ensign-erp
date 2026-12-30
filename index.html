@@ -283,7 +283,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261228-8';
+const BUILD_ID = '20261230-2';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -2037,6 +2037,15 @@ const Contracts = {
 ===================================================== */
 let invFilter    = { q:'', year:String(new Date().getFullYear()), typeCode:'', onlyUnpaid:false, ctYear:String(new Date().getFullYear()) };
 
+/* 계약의 결제방식(payKinds)에 해당하는 계산서 행이 없으면 빈 행을 자동 복구 (고정 id → 여러 PC에서 동시에 복구해도 중복 안 생김) */
+function ensureInvoiceRows(c){
+  const have = contractInvoices(c.id);
+  const kinds = (c.payKinds&&c.payKinds.length) ? c.payKinds : (have.length?[]:['전체발행']);
+  kinds.forEach(k=>{
+    if(!INV_KINDS.includes(k) || have.some(v=>v.kind===k)) return;
+    State.invoices.push({ id:'iv_'+c.id+'_'+INV_KINDS.indexOf(k), contractId:c.id, kind:k, planDate:'', issueDate:'', supply:0, vat:0, paid:false, paidDate:'', memo:'' });
+  });
+}
 function _invHtml(){
   const cts = State.contracts.filter(c=>{
     if(invFilter.ctYear && c.year !== invFilter.ctYear) return false; // 계약 대상년도 필터 (미발행 신규계약 검색용)
@@ -2061,7 +2070,10 @@ function _invHtml(){
   });
   let html='', grandIssued=0, grandUnpaid=0, grandIssuedSupply=0, grandUnpaidSupply=0, grandCnt=0;
   cts.forEach(c=>{
-    const invs = INV_KINDS.map(k=>contractInvoices(c.id).find(v=>v.kind===k)).filter(Boolean);
+    if(!Invoices._editing.has(c.id)) ensureInvoiceRows(c);
+    // 정의된 구분 순서대로, 알 수 없는 구분·중복 행도 숨기지 않고 모두 표시
+    const _ord = k=>{ const i=INV_KINDS.indexOf(k); return i<0?99:i; };
+    const invs = contractInvoices(c.id).slice().sort((a,b)=>_ord(a.kind)-_ord(b.kind));
     if(invFilter.onlyUnpaid && !invs.some(v=>v.issueDate && !v.paid)) return;
     const ctotal=(Number(c.supply)||0)+(Number(c.vat)||0);
     // 총 발행금액 합계: '세금계산서 발행일' 기준 연도로 집계 (연도 미선택 시 전체발행분 = 발행일이 있는 모든 건)
@@ -2112,7 +2124,7 @@ function _invHtml(){
         <tr><th style="width:84px">구분</th><th style="width:140px">발행일</th>
             <th style="width:130px">공급가액</th><th style="width:110px">세액</th><th style="width:120px">합계</th>
             <th style="width:56px">입금</th><th style="width:130px">입금일</th><th>비고</th></tr>
-        ${bodyRows}
+        ${bodyRows || `<tr><td colspan="8" style="text-align:center;color:var(--ink3);padding:14px">등록된 계산서 행이 없습니다. 우측 [✏ 수정] → [＋ 계산서 행 등록]으로 추가하세요.</td></tr>`}
       </table>`;
   });
   return { html: html||`<div class="card"><div class="empty"><b>표시할 계약이 없습니다</b>계약관리에서 계약 등록 시 체크한 결제방식 행이 자동 생성됩니다</div></div>`, grandIssued, grandUnpaid, grandIssuedSupply, grandUnpaidSupply, grandCnt };
@@ -3543,7 +3555,17 @@ const _conv={
   expenseFrom:function(r){return{id:r.id,date:r.date||'',empName:r.emp_name||'',dept:r.dept||'',category:r.category||'',subCategory:r.sub_category||'',amount:r.amount||0,contractId:r.contract_id||null,receiptNote:r.receipt_note||'',memo:r.memo||'',status:r.status||'대기'};},
 };
 
+/* 이 PC가 실제로 불러왔거나 직접 만든 행의 id만 '삭제 대상'이 될 수 있음
+   (오래된 화면/불완전한 로딩 상태에서 저장하더라도 다른 직원이 새로 만든 행·불러오지 못한 행을 지우지 않도록) */
+const _knownIdSets = {};
+function _knownIds(t){ return _knownIdSets[t] || (_knownIdSets[t] = new Set()); }
+function _rememberIds(){ ['invoices','contracts','ediag','equip','expense','payroll'].forEach(t=>(State[t]||[]).forEach(r=>_knownIds(t).add(r.id))); }
 async function supaLoadAll(){
+  const r = await _supaLoadAllRaw();
+  _rememberIds();
+  return r;
+}
+async function _supaLoadAllRaw(){
   try{
     const results=await Promise.all([
       supa.from('contracts').select('*').order('no',{ascending:false}),
@@ -3614,6 +3636,7 @@ State.saveAll=async function(){
     throw new Error('로그인 세션이 없습니다. 다시 로그인해주세요.');
   }
   _isSaving=true;
+  _rememberIds();
   try{
     var role = _supaProfile?.role||'일반직원';
     var isFiltered = TEAM_FILTER_ROLES.includes(role);
@@ -3631,33 +3654,33 @@ State.saveAll=async function(){
       try{
         var liveInvIds = new Set(State.invoices.map(function(v){return v.id;}));
         var dbInvRes = await supa.from('invoices').select('id');
-        var orphanInvIds = (dbInvRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveInvIds.has(id);});
+        var orphanInvIds = (dbInvRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveInvIds.has(id) && _knownIds('invoices').has(id);});
         if(orphanInvIds.length) jobs.push(supa.from('invoices').delete().in('id', orphanInvIds));
 
         var liveCtIds = new Set(State.contracts.map(function(c){return c.id;}));
         var dbCtRes = await supa.from('contracts').select('id');
-        var orphanCtIds = (dbCtRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveCtIds.has(id);});
+        var orphanCtIds = (dbCtRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveCtIds.has(id) && _knownIds('contracts').has(id);});
         if(orphanCtIds.length) jobs.push(supa.from('contracts').delete().in('id', orphanCtIds));
 
         // 진단팀 구성(ediag) 삭제도 Supabase에 명시적으로 반영 (팀 구성 삭제 시 다른 사용자 화면에 반영되도록)
         var liveEdiagIds = new Set(State.ediag.map(function(d){return d.id;}));
         var dbEdiagRes = await supa.from('ediag').select('id');
-        var orphanEdiagIds = (dbEdiagRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveEdiagIds.has(id);});
+        var orphanEdiagIds = (dbEdiagRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveEdiagIds.has(id) && _knownIds('ediag').has(id);});
         if(orphanEdiagIds.length) jobs.push(supa.from('ediag').delete().in('id', orphanEdiagIds));
 
         var liveEquipIds = new Set(State.equip.map(function(e){return e.id;}));
         var dbEquipRes = await supa.from('equip').select('id');
-        var orphanEquipIds = (dbEquipRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveEquipIds.has(id);});
+        var orphanEquipIds = (dbEquipRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveEquipIds.has(id) && _knownIds('equip').has(id);});
         if(orphanEquipIds.length) jobs.push(supa.from('equip').delete().in('id', orphanEquipIds));
 
         var liveExpIds = new Set(State.expense.map(function(e){return e.id;}));
         var dbExpRes = await supa.from('expense').select('id');
-        var orphanExpIds = (dbExpRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveExpIds.has(id);});
+        var orphanExpIds = (dbExpRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !liveExpIds.has(id) && _knownIds('expense').has(id);});
         if(orphanExpIds.length) jobs.push(supa.from('expense').delete().in('id', orphanExpIds));
 
         var livePayIds = new Set(State.payroll.map(function(p){return p.id;}));
         var dbPayRes = await supa.from('payroll').select('id');
-        var orphanPayIds = (dbPayRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !livePayIds.has(id);});
+        var orphanPayIds = (dbPayRes.data||[]).map(function(r){return r.id;}).filter(function(id){return !livePayIds.has(id) && _knownIds('payroll').has(id);});
         if(orphanPayIds.length) jobs.push(supa.from('payroll').delete().in('id', orphanPayIds));
       }catch(e){ console.error('고아행 정리 오류:', e); }
     }
