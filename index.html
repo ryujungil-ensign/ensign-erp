@@ -283,7 +283,7 @@ const SUPA_KEY    = 'sb_publishable_hQHq4n8gJZ8vELHkIq41jA_mAza9Ba3';
 const APP_VERSION = '3.0.0';
 /* ===== 새 버전 자동 감지 =====
    배포할 때마다 아래 BUILD_ID 값을 바꾸면, 접속 중인 직원 화면에 새로고침 안내가 뜹니다. */
-const BUILD_ID = '20261230-2';
+const BUILD_ID = '20261230-4';
 window.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('build-tag'); if(t) t.textContent='빌드 '+BUILD_ID; });
 const VersionCheck = {
   _shown:false,
@@ -2047,9 +2047,10 @@ function ensureInvoiceRows(c){
   });
 }
 function _invHtml(){
+  const searching = !!(invFilter.q||'').trim();   // 검색어가 있으면 연도 필터와 상관없이 전체 연도에서 검색
   const cts = State.contracts.filter(c=>{
-    if(invFilter.ctYear && c.year !== invFilter.ctYear) return false; // 계약 대상년도 필터 (미발행 신규계약 검색용)
-    if(invFilter.year){
+    if(!searching && invFilter.ctYear && c.year !== invFilter.ctYear) return false; // 계약 대상년도 필터 (미발행 신규계약 검색용)
+    if(!searching && invFilter.year){
       // 발행년도 필터: 해당 연도에 발행된 세금계산서가 있는 계약만 표시
       const hasIssueInYear = State.invoices.some(v=>v.contractId===c.id && v.issueDate && v.issueDate.slice(0,4)===invFilter.year);
       if(!hasIssueInYear) return false;
@@ -2057,7 +2058,7 @@ function _invHtml(){
     if(invFilter.typeCode && c.typeCode !== invFilter.typeCode) return false;
     if(invFilter.q){
       const q = invFilter.q.toLowerCase();
-      if(!((c.no||'')+(c.name||'')+(c.client||'')).toLowerCase().includes(q)) return false;
+      if(!((c.no||'')+(c.name||'')+(c.client||'')+(c.bizNo||'')).toLowerCase().includes(q)) return false;
     }
     return true;
   }).sort((a,b)=>{
@@ -2136,7 +2137,7 @@ function _renderInvoices(){
   const wrap = document.getElementById('inv-list');
   const sm   = document.getElementById('inv-summary');
   if(wrap) wrap.innerHTML = html;
-  if(sm)   sm.innerHTML   = `검색결과 <b>${grandCnt}</b>건`;
+  if(sm)   sm.innerHTML   = `검색결과 <b>${grandCnt}</b>건` + ((invFilter.q||'').trim() ? ' <span style="color:var(--brand)">· 검색어 입력 시 전체 연도 대상</span>' : '');
   // 상단 KPI 카드 (발행년도 필터 등에 따라 동적 갱신)
   const kpiBox = document.getElementById('inv-kpis');
   if(kpiBox){
@@ -4613,9 +4614,17 @@ function ediagSearchInput(e){ if(_ediagIme.composing) return; ediagFilter.q=e.ta
 function ediagByContract(cid){ return State.ediag.find(d=>d.contractId===cid); }
 
 function _renderEdiag(){
+  const _ediagSeeAll = (typeof SupaAuth!=='undefined') && SupaAuth.getPermLevel('ediagmail')==='rw';
   const list = State.contracts.filter(c=>{
     if(ediagFilter.typeCode && c.typeCode !== ediagFilter.typeCode) return false;
     if(ediagFilter.year && c.year !== ediagFilter.year) return false;
+    // 일반 직원에게는 진단 시작일 60일 전부터 표시 (업무일정등록 읽기+쓰기 권한자·관리자는 전체 표시)
+    if(!_ediagSeeAll){
+      const dd = State.ediag.find(e=>e.contractId===c.id);
+      if(!dd || !dd.startDate) return false;
+      const days = (Date.parse(dd.startDate) - Date.parse(todayStr())) / 86400000;
+      if(!(days <= 60)) return false;
+    }
     if(ediagFilter.q){
       const q = ediagFilter.q.toLowerCase();
       if(!((c.no||'')+(c.name||'')+(c.client||'')).toLowerCase().includes(q)) return false;
@@ -5332,7 +5341,7 @@ window.EdiagMail = {
       + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">'
       + '<button onclick="UI.closeModal()" style="padding:7px 16px;border:1px solid var(--line);border-radius:7px;background:#fff;cursor:pointer;font-size:13px">취소</button>'
       + '<button onclick="UI.closeModal();Ediag.editTeam(\'' + contractId + '\')" style="padding:7px 16px;border:1.5px solid #3a57c9;border-radius:7px;background:#f0f4ff;color:#3a57c9;font-weight:700;cursor:pointer;font-size:13px">' + (d.leader?'팀 수정':'팀 구성') + '</button>'
-      + '<button onclick="EdiagMail.saveSchedule(\'' + contractId + '\')" style="padding:7px 18px;border:1.5px solid #0a4a42;border-radius:7px;background:#0e5e54;color:#fff;font-weight:800;cursor:pointer;font-size:13px">💾 일정 저장</button>'
+      + '<button onclick="EdiagMail.saveSchedule(\'' + contractId + '\')" style="padding:7px 18px;border:1.5px solid #0a4a42;border-radius:7px;background:#0e5e54;color:#fff;font-weight:800;cursor:pointer;font-size:13px">💾 일정등록</button>'
       + '</div>';
 
     UI.openModal('일정 등록 — ' + esc(c?c.no:''), modalBody, []);
@@ -5487,6 +5496,7 @@ window.EdiagMail = {
     const c  = contractById(contractId);
     const me = State.ediag.find(e=>e.contractId===contractId);
     if(!me){ toast('팀 구성이 필요합니다'); return; }
+    if(!confirm('['+(c?c.no:'')+'] '+(c?c.name||'':'')+'\n\n입력한 일정을 등록하시겠습니까?\n(진단 시작일 60일 전부터 직원 화면에 표시됩니다)')) return;
     const memo = (document.getElementById('em-memo')?.value||'').trim();
     me.memo = memo;
 
